@@ -6,7 +6,7 @@ const cors = require('cors');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const DB_FILE = path.join(__dirname, 'database.json');
-const ENV_WEBHOOK = process.env.GOOGLE_SHEET_WEBHOOK || '';
+const ENV_WEBHOOK = (process.env.GOOGLE_SHEET_WEBHOOK || '').trim();
 
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
@@ -15,6 +15,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 // Clean Initial Database (Only Super Admin DCDS001, zero dummy spreadsheets)
 const DEFAULT_DB = {
   googleSheetWebhook: '',
+  firstLoginSynced: false,
   users: [
     {
       id: 'DCDS001',
@@ -30,11 +31,16 @@ const DEFAULT_DB = {
 
 let memoryDB = null;
 
+function getWebhookUrl(db) {
+  return (ENV_WEBHOOK || (db && db.googleSheetWebhook) || '').trim();
+}
+
 async function pullFromGoogleSheets(webhookUrl) {
   if (!webhookUrl || !webhookUrl.startsWith('https://')) return null;
   try {
-    const resp = await fetch(webhookUrl);
-    const remoteData = await resp.json();
+    const resp = await fetch(webhookUrl, { method: 'GET', redirect: 'follow' });
+    const text = await resp.text();
+    const remoteData = JSON.parse(text);
     if (
       remoteData &&
       !remoteData.empty &&
@@ -51,18 +57,33 @@ async function pullFromGoogleSheets(webhookUrl) {
 }
 
 async function pushToGoogleSheets(webhookUrl, data) {
-  if (!webhookUrl || !webhookUrl.startsWith('https://')) return false;
+  if (!webhookUrl || !webhookUrl.startsWith('https://')) {
+    return { ok: false, error: 'Missing or invalid Google Sheet Webhook URL (must start with https://).' };
+  }
   try {
     const resp = await fetch(webhookUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action: 'syncAll', payload: data })
     });
-    const resJson = await resp.json();
-    return Boolean(resJson && resJson.ok);
+    const text = await resp.text();
+    let resJson = null;
+    try {
+      resJson = JSON.parse(text);
+    } catch (_) {
+      return {
+        ok: false,
+        error: 'Google Apps Script returned non-JSON (check that Web App access is set to "Anyone").'
+      };
+    }
+    if (resJson && resJson.ok) {
+      return { ok: true };
+    }
+    return { ok: false, error: (resJson && resJson.error) || 'Unknown Google Apps Script error.' };
   } catch (err) {
-    console.error('Google Sheets push warning:', err.message);
-    return false;
+    console.error('Google Sheets push error:', err.message);
+    return { ok: false, error: err.message };
   }
 }
 
@@ -71,7 +92,7 @@ async function initDB() {
   let savedWebhook = ENV_WEBHOOK;
   if (!savedWebhook && fs.existsSync(DB_FILE)) {
     try {
-      savedWebhook = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')).googleSheetWebhook || '';
+      savedWebhook = (JSON.parse(fs.readFileSync(DB_FILE, 'utf8')).googleSheetWebhook || '').trim();
     } catch (_) {}
   }
 
@@ -101,17 +122,18 @@ function readDB() {
   return memoryDB;
 }
 
-function writeDB(data) {
+async function writeDB(data) {
   if (ENV_WEBHOOK && !data.googleSheetWebhook) {
     data.googleSheetWebhook = ENV_WEBHOOK;
   }
   memoryDB = data;
   fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
 
-  const targetWebhook = ENV_WEBHOOK || data.googleSheetWebhook;
-  if (targetWebhook && targetWebhook.startsWith('https://')) {
-    pushToGoogleSheets(targetWebhook, data);
+  const targetWebhook = getWebhookUrl(data);
+  if (targetWebhook) {
+    return await pushToGoogleSheets(targetWebhook, data);
   }
+  return { ok: true, skipped: true };
 }
 
 // Helper: Generate next DCDS ID (+1 from highest existing ID)
@@ -151,9 +173,9 @@ function parseRange(rangeStr) {
 }
 
 // Filter database response based on authenticated user's role & scope
-function filterStateForUser(db, user) {
+function filterStateForUser(db, user, syncStatus = null) {
   const nextId = getNextDcdsId(db.users);
-  const activeWebhook = ENV_WEBHOOK || db.googleSheetWebhook || '';
+  const activeWebhook = getWebhookUrl(db);
 
   if (user.role === 'super_admin') {
     return {
@@ -161,7 +183,8 @@ function filterStateForUser(db, user) {
       nextDcdsId: nextId,
       googleSheetWebhook: activeWebhook,
       isSynced: Boolean(activeWebhook),
-      users: db.users, // Full user list with passwords for Super Admin
+      syncStatus,
+      users: db.users,
       spreadsheets: db.spreadsheets
     };
   }
@@ -194,7 +217,6 @@ function filterStateForUser(db, user) {
       };
     });
 
-  // Only Admin (and Super Admin above) can view users & passwords; Editors/Viewers receive []
   let visibleUsers = [];
   if (user.role === 'admin') {
     visibleUsers = db.users.filter(
@@ -209,6 +231,7 @@ function filterStateForUser(db, user) {
     currentUser: user,
     nextDcdsId: nextId,
     isSynced: Boolean(activeWebhook),
+    syncStatus,
     users: visibleUsers,
     spreadsheets: filteredSpreadsheets
   };
@@ -216,8 +239,8 @@ function filterStateForUser(db, user) {
 
 // --- API ROUTES ---
 
-// Login Endpoint (Accepts DCDS ID or Gmail + Password)
-app.post('/api/login', (req, res) => {
+// Login Endpoint — Creates "Admins & Users" sheet in Google Sheets on first login
+app.post('/api/login', async (req, res) => {
   const { identifier, password } = req.body;
   const db = readDB();
   const cleanId = String(identifier || '').trim().toLowerCase();
@@ -229,7 +252,14 @@ app.post('/api/login', (req, res) => {
   if (!user) {
     return res.status(401).json({ error: 'Invalid DCDS ID / Gmail or Password' });
   }
-  res.json(filterStateForUser(db, user));
+
+  let syncResult = null;
+  if (!db.firstLoginSynced && getWebhookUrl(db)) {
+    db.firstLoginSynced = true;
+    syncResult = await writeDB(db);
+  }
+
+  res.json(filterStateForUser(db, user, syncResult));
 });
 
 // Get State for Logged-in User
@@ -248,31 +278,37 @@ app.post('/api/sync', async (req, res) => {
   if (!actor || (actor.role !== 'super_admin' && actor.role !== 'admin')) {
     return res.status(403).json({ error: 'Only Admin or Super Admin can trigger spreadsheet sync.' });
   }
-  const targetWebhook = ENV_WEBHOOK || db.googleSheetWebhook;
+  const targetWebhook = getWebhookUrl(db);
   if (!targetWebhook) {
-    return res.status(400).json({ error: 'No Google Sheet Webhook URL configured yet.' });
+    return res.status(400).json({ error: 'No Google Sheet Webhook URL configured. Click "Sheet Config" to add it.' });
   }
 
   if (direction === 'pull') {
     const remoteData = await pullFromGoogleSheets(targetWebhook);
     if (!remoteData) {
-      return res.status(502).json({ error: 'Could not pull data from Google Sheets (or sheet is empty).' });
+      return res.status(502).json({ error: 'Could not pull data from Google Sheets (or _DCDS_STATE is empty).' });
     }
     memoryDB = remoteData;
     fs.writeFileSync(DB_FILE, JSON.stringify(memoryDB, null, 2), 'utf8');
     const refreshedActor = memoryDB.users.find((u) => u.id === actorId) || actor;
-    return res.json({ message: 'Pulled latest data from Google Sheets.', state: filterStateForUser(memoryDB, refreshedActor) });
+    return res.json({
+      message: 'Pulled latest data from Google Sheets.',
+      state: filterStateForUser(memoryDB, refreshedActor, { ok: true })
+    });
   }
 
-  const ok = await pushToGoogleSheets(targetWebhook, db);
-  if (!ok) {
-    return res.status(502).json({ error: 'Failed to push data to Google Sheets.' });
+  const pushRes = await pushToGoogleSheets(targetWebhook, db);
+  if (!pushRes.ok) {
+    return res.status(502).json({ error: 'Sync failed: ' + pushRes.error });
   }
-  res.json({ message: 'Synced all spreadsheets and users to Google Sheets.', state: filterStateForUser(db, actor) });
+  res.json({
+    message: 'Synced all spreadsheets and Admins & Users to Google Sheets.',
+    state: filterStateForUser(db, actor, pushRes)
+  });
 });
 
 // Create New Spreadsheet (Super Admin Only)
-app.post('/api/spreadsheets', (req, res) => {
+app.post('/api/spreadsheets', async (req, res) => {
   const { actorId, name, description, columnMode, extraColumns } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
@@ -309,12 +345,12 @@ app.post('/api/spreadsheets', (req, res) => {
     ]
   };
   db.spreadsheets.push(newSs);
-  writeDB(db);
-  res.json(filterStateForUser(db, actor));
+  const syncRes = await writeDB(db);
+  res.json(filterStateForUser(db, actor, syncRes));
 });
 
 // Delete Spreadsheet (Super Admin Only)
-app.delete('/api/spreadsheets/:ssId', (req, res) => {
+app.delete('/api/spreadsheets/:ssId', async (req, res) => {
   const { actorId } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
@@ -322,18 +358,17 @@ app.delete('/api/spreadsheets/:ssId', (req, res) => {
     return res.status(403).json({ error: 'Only Super Admin can delete spreadsheets.' });
   }
   db.spreadsheets = db.spreadsheets.filter((s) => s.id !== req.params.ssId);
-  // Clean up revoked spreadsheet ID from user scopes
   db.users.forEach((u) => {
     if (u.scope && Array.isArray(u.scope.spreadsheetIds)) {
       u.scope.spreadsheetIds = u.scope.spreadsheetIds.filter((id) => id !== req.params.ssId);
     }
   });
-  writeDB(db);
-  res.json(filterStateForUser(db, actor));
+  const syncRes = await writeDB(db);
+  res.json(filterStateForUser(db, actor, syncRes));
 });
 
 // Add, Rename, or Remove Column / Add Sheet Tab (Super Admin Only)
-app.post('/api/spreadsheets/:ssId/structure', (req, res) => {
+app.post('/api/spreadsheets/:ssId/structure', async (req, res) => {
   const { actorId, action, sheetName, newColumnName, colIndex, columns } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
@@ -374,12 +409,12 @@ app.post('/api/spreadsheets/:ssId/structure', (req, res) => {
     }
   }
 
-  writeDB(db);
-  res.json(filterStateForUser(db, actor));
+  const syncRes = await writeDB(db);
+  res.json(filterStateForUser(db, actor, syncRes));
 });
 
 // Append Row (Super Admin, Admin, Editor)
-app.post('/api/spreadsheets/:ssId/sheets/:sheetName/rows', (req, res) => {
+app.post('/api/spreadsheets/:ssId/sheets/:sheetName/rows', async (req, res) => {
   const { actorId, rowValues } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
@@ -393,12 +428,12 @@ app.post('/api/spreadsheets/:ssId/sheets/:sheetName/rows', (req, res) => {
 
   const normalizedRow = sh.columns.map((_, i) => String((rowValues && rowValues[i]) || '').trim());
   sh.rows.push(normalizedRow);
-  writeDB(db);
-  res.json(filterStateForUser(db, actor));
+  const syncRes = await writeDB(db);
+  res.json(filterStateForUser(db, actor, syncRes));
 });
 
 // Update Single Cell (Super Admin, Admin, Editor within allowed bounds)
-app.put('/api/spreadsheets/:ssId/sheets/:sheetName/cell', (req, res) => {
+app.put('/api/spreadsheets/:ssId/sheets/:sheetName/cell', async (req, res) => {
   const { actorId, rowIndex, colIndex, value } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
@@ -418,12 +453,12 @@ app.put('/api/spreadsheets/:ssId/sheets/:sheetName/cell', (req, res) => {
   }
 
   sh.rows[rowIndex][colIndex] = String(value ?? '').trim();
-  writeDB(db);
-  res.json(filterStateForUser(db, actor));
+  const syncRes = await writeDB(db);
+  res.json(filterStateForUser(db, actor, syncRes));
 });
 
 // Delete Row (ONLY Admin & Super Admin)
-app.delete('/api/spreadsheets/:ssId/sheets/:sheetName/rows/:rowIndex', (req, res) => {
+app.delete('/api/spreadsheets/:ssId/sheets/:sheetName/rows/:rowIndex', async (req, res) => {
   const { actorId } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
@@ -441,13 +476,14 @@ app.delete('/api/spreadsheets/:ssId/sheets/:sheetName/rows/:rowIndex', (req, res
   const idx = parseInt(req.params.rowIndex, 10);
   if (idx >= 0 && idx < sh.rows.length) {
     sh.rows.splice(idx, 1);
-    writeDB(db);
+    const syncRes = await writeDB(db);
+    return res.json(filterStateForUser(db, actor, syncRes));
   }
   res.json(filterStateForUser(db, actor));
 });
 
 // Grant Access / Create User with Auto-Incrementing DCDS ID (Super Admin & Editor)
-app.post('/api/users', (req, res) => {
+app.post('/api/users', async (req, res) => {
   const { actorId, name, email, password, role, scope } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
@@ -467,12 +503,12 @@ app.post('/api/users', (req, res) => {
   };
 
   db.users.push(newUser);
-  writeDB(db);
-  res.json({ createdUser: newUser, state: filterStateForUser(db, actor) });
+  const syncRes = await writeDB(db);
+  res.json({ createdUser: newUser, state: filterStateForUser(db, actor, syncRes) });
 });
 
 // Change User Password (ONLY Admin & Super Admin)
-app.put('/api/users/:targetUserId/password', (req, res) => {
+app.put('/api/users/:targetUserId/password', async (req, res) => {
   const { actorId, newPassword } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
@@ -492,12 +528,12 @@ app.put('/api/users/:targetUserId/password', (req, res) => {
   if (!cleanPass) return res.status(400).json({ error: 'Password cannot be empty.' });
 
   target.password = cleanPass;
-  writeDB(db);
-  res.json(filterStateForUser(db, actor));
+  const syncRes = await writeDB(db);
+  res.json(filterStateForUser(db, actor, syncRes));
 });
 
 // Revoke User Access / Delete User (ONLY Admin & Super Admin)
-app.delete('/api/users/:targetUserId', (req, res) => {
+app.delete('/api/users/:targetUserId', async (req, res) => {
   const { actorId } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
@@ -514,11 +550,11 @@ app.delete('/api/users/:targetUserId', (req, res) => {
   }
 
   db.users = db.users.filter((u) => u.id !== req.params.targetUserId);
-  writeDB(db);
-  res.json(filterStateForUser(db, actor));
+  const syncRes = await writeDB(db);
+  res.json(filterStateForUser(db, actor, syncRes));
 });
 
-// Save Google Sheets Webhook URL (Super Admin Only)
+// Save Google Sheets Webhook URL & Immediately Sync (Super Admin Only)
 app.post('/api/webhook', async (req, res) => {
   const { actorId, webhookUrl } = req.body;
   const db = readDB();
@@ -528,8 +564,12 @@ app.post('/api/webhook', async (req, res) => {
   }
   const cleanUrl = String(webhookUrl || '').trim();
   db.googleSheetWebhook = cleanUrl;
-  writeDB(db);
-  res.json(filterStateForUser(db, actor));
+  db.firstLoginSynced = true;
+  const syncRes = await writeDB(db);
+  if (cleanUrl && !syncRes.ok) {
+    return res.status(502).json({ error: 'Saved URL, but test sync failed: ' + syncRes.error });
+  }
+  res.json(filterStateForUser(db, actor, syncRes));
 });
 
 initDB().then(() => {

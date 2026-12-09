@@ -104,6 +104,24 @@ function toggleLoginPassword() {
   }
 }
 
+// Clear all fields inside the Grant Access modal
+function resetGrantModalFields() {
+  document.getElementById('grantName').value = '';
+  document.getElementById('grantEmail').value = '';
+  document.getElementById('grantPassword').value = 'dcds@2026';
+  document.getElementById('grantRole').value = 'viewer';
+  document.getElementById('grantScopeType').value = 'spreadsheet';
+  document.getElementById('grantSheetName').value = 'Sheet1';
+  document.getElementById('grantCellRange').value = '';
+  document.getElementById('createdCredsBox').innerHTML = '';
+  document.getElementById('createdCredsBox').classList.add('hidden');
+  document.querySelectorAll('.grant-ss-cb').forEach((cb) => {
+    cb.checked = false;
+  });
+  toggleScopeFields();
+  toggleRangeInput();
+}
+
 // --- Initial Boot Sequence (Handles Render Cold Start Gracefully) ---
 (async function bootApp() {
   const slowTimer = setTimeout(() => {
@@ -145,7 +163,7 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
   const errEl = document.getElementById('loginError');
   errEl.classList.add('hidden');
 
-  showLoader('Authenticating', 'Verifying credentials & loading spreadsheets...');
+  showLoader('Authenticating', 'Verifying credentials & loading DCDS SheetVault...');
   try {
     const res = await fetch('/api/login', {
       method: 'POST',
@@ -236,17 +254,17 @@ function renderApp() {
             <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-royal-900 text-gold-400 shrink-0">${u.role.toUpperCase()}</span>
           </div>
           ${u.email ? `<div class="text-[11px] text-slate-500 truncate">${u.email}</div>` : ''}
-          <div class="text-[11px] text-slate-600 font-mono bg-white px-2.5 py-1 rounded-lg border border-slate-200 flex items-center justify-between">
+          <div class="text-[11px] text-slate-600 bg-white px-2.5 py-1 rounded-lg border border-slate-200 flex items-center justify-between">
             <span>Pass: <strong class="text-royal-900">${u.password || '••••••'}</strong></span>
           </div>
           ${canManageTarget ? `
             <div class="flex items-center gap-1.5 pt-1">
-              <button onclick="promptChangePassword('${u.id}', '${u.name.replace(/'/g, "\'")}')"
+              <button onclick="promptChangePassword('${u.id}', '${u.name.replace(/'/g, "'")}')"
                 class="flex-1 px-2 py-1 bg-gold-100 text-royal-900 border border-gold-500/40 hover:bg-gold-500 hover:text-royal-950 rounded-lg text-[11px] font-bold transition">
                 Change Pass
               </button>
               ${canRevokeTarget ? `
-                <button onclick="revokeUserAccess('${u.id}', '${u.name.replace(/'/g, "\'")}')"
+                <button onclick="revokeUserAccess('${u.id}', '${u.name.replace(/'/g, "'")}')"
                   class="px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-600 hover:text-white rounded-lg text-[11px] font-bold transition">
                   Revoke
                 </button>
@@ -366,8 +384,8 @@ function renderActiveSpreadsheet() {
             <span><span class="text-gold-400 font-bold mr-1.5">${colLetter(i)}</span> ${c}</span>
             ${isSuperAdmin ? `
               <span class="inline-flex items-center gap-1">
-                <button onclick="promptRenameColumn(${i}, '${c.replace(/'/g, "\'")}')" title="Rename Column" class="text-indigo-200 hover:text-gold-400 text-xs px-1 transition">✎</button>
-                <button onclick="removeColumn(${i}, '${c.replace(/'/g, "\'")}')" title="Remove Column" class="text-indigo-200 hover:text-red-400 text-xs font-bold px-1 transition">×</button>
+                <button onclick="promptRenameColumn(${i}, '${c.replace(/'/g, "'")}')" title="Rename Column" class="text-indigo-200 hover:text-gold-400 text-xs px-1 transition">✎</button>
+                <button onclick="removeColumn(${i}, '${c.replace(/'/g, "'")}')" title="Remove Column" class="text-indigo-200 hover:text-red-400 text-xs font-bold px-1 transition">×</button>
               </span>
             ` : ''}
           </div>
@@ -404,7 +422,7 @@ function renderActiveSpreadsheet() {
 
     return `
       <tr class="hover:bg-royal-50/60 transition-colors">
-        <td class="px-3.5 py-2.5 text-center text-xs font-mono text-slate-400 border-r border-slate-200">${rIdx + 1}</td>
+        <td class="px-3.5 py-2.5 text-center text-xs text-slate-400 border-r border-slate-200">${rIdx + 1}</td>
         ${cellsHtml}
         ${canDelete ? `
           <td class="px-4 py-2.5 text-right">
@@ -474,7 +492,7 @@ async function revokeUserAccess(targetUserId, targetName) {
 async function syncWithGoogleSheet(direction) {
   if (isBusy) return;
   showLoader(
-    direction === 'pull' ? 'Pulling Data' : 'Syncing Master Sheet',
+    direction === 'pull' ? 'Pulling Data' : 'Syncing SheetVault',
     direction === 'pull' ? 'Fetching latest records from Google Sheets...' : 'Pushing spreadsheets & user credentials to Google Sheets...'
   );
   try {
@@ -613,6 +631,14 @@ async function createSpreadsheet() {
     return showToast('Please enter at least one column name.', 'error');
   }
 
+  // Close & reset modal immediately before showing progress bar
+  document.getElementById('newSsName').value = '';
+  document.getElementById('newSsDesc').value = '';
+  document.getElementById('newSsExtraCols').value = '';
+  document.getElementById('newSsColumnMode').value = 'default';
+  toggleNewSsColumns();
+  closeModal('modalNewSpreadsheet');
+
   showLoader('Creating Spreadsheet', `Initializing "${name}"...`);
   try {
     const res = await fetch('/api/spreadsheets', {
@@ -624,12 +650,6 @@ async function createSpreadsheet() {
     hideLoader();
     if (res.ok) {
       appState = data;
-      document.getElementById('newSsName').value = '';
-      document.getElementById('newSsDesc').value = '';
-      document.getElementById('newSsExtraCols').value = '';
-      document.getElementById('newSsColumnMode').value = 'default';
-      toggleNewSsColumns();
-      closeModal('modalNewSpreadsheet');
       renderApp();
       showToast(`Created "${name}"`);
     } else {
@@ -783,7 +803,6 @@ function openGrantModal() {
     return showToast('Create at least one spreadsheet before granting access.', 'error');
   }
   document.getElementById('grantUserId').value = appState.nextDcdsId;
-  document.getElementById('createdCredsBox').classList.add('hidden');
   document.getElementById('optAdminRole').disabled = appState.currentUser.role !== 'super_admin';
 
   document.getElementById('grantSsCheckboxes').innerHTML = appState.spreadsheets.map(ss => `
@@ -793,7 +812,18 @@ function openGrantModal() {
     </label>
   `).join('');
 
+  // Ensure text inputs start completely empty on open
+  document.getElementById('grantName').value = '';
+  document.getElementById('grantEmail').value = '';
+  document.getElementById('grantPassword').value = 'dcds@2026';
+  document.getElementById('grantRole').value = 'viewer';
+  document.getElementById('grantScopeType').value = 'spreadsheet';
+  document.getElementById('grantSheetName').value = 'Sheet1';
+  document.getElementById('grantCellRange').value = '';
+  document.getElementById('createdCredsBox').classList.add('hidden');
+
   toggleScopeFields();
+  toggleRangeInput();
   openModal('modalGrantAccess');
 }
 
@@ -815,41 +845,38 @@ async function submitGrantAccess() {
   if (!spreadsheetIds.length) return showToast('Select at least one spreadsheet.', 'error');
 
   const scopeType = role === 'admin' ? 'spreadsheet' : document.getElementById('grantScopeType').value;
-  const scope = {
-    type: scopeType,
-    spreadsheetIds,
-    sheetName: document.getElementById('grantSheetName').value.trim() || 'Sheet1',
-    cellRange: document.getElementById('grantCellRange').value.trim().toUpperCase()
+  const payload = {
+    actorId: appState.currentUser.id,
+    name: document.getElementById('grantName').value,
+    email: document.getElementById('grantEmail').value,
+    password: document.getElementById('grantPassword').value,
+    role,
+    scope: {
+      type: scopeType,
+      spreadsheetIds,
+      sheetName: document.getElementById('grantSheetName').value.trim() || 'Sheet1',
+      cellRange: document.getElementById('grantCellRange').value.trim().toUpperCase()
+    }
   };
 
-  showLoader('Generating User ID', 'Creating credentials & syncing to sheet...');
+  // Close the Grant Access modal AND reset/empty all fields immediately before showing progress bar
+  closeModal('modalGrantAccess');
+  resetGrantModalFields();
+
+  showLoader('Generating User ID', 'Creating credentials & syncing to SheetVault...');
   try {
     const res = await fetch('/api/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        actorId: appState.currentUser.id,
-        name: document.getElementById('grantName').value,
-        email: document.getElementById('grantEmail').value,
-        password: document.getElementById('grantPassword').value,
-        role,
-        scope
-      })
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
     hideLoader();
     if (res.ok) {
       appState = data.state;
       document.getElementById('grantUserId').value = appState.nextDcdsId;
-      const box = document.getElementById('createdCredsBox');
-      box.innerHTML = `
-        <strong>Access Created Successfully! Share these credentials:</strong><br/>
-        User ID: <code>${data.createdUser.id}</code> ${data.createdUser.email ? '| Gmail: ' + data.createdUser.email : ''}<br/>
-        Password: <code>${data.createdUser.password}</code> | Role: <b>${data.createdUser.role.toUpperCase()}</b>
-      `;
-      box.classList.remove('hidden');
       renderApp();
-      showToast(`Created user ${data.createdUser.id}`);
+      showToast(`Created ${data.createdUser.id} (${data.createdUser.role.toUpperCase()}) • Pass: ${data.createdUser.password}`);
     } else {
       showToast(data.error, 'error');
     }
@@ -862,6 +889,7 @@ async function submitGrantAccess() {
 async function saveWebhook() {
   if (isBusy) return;
   const webhookUrl = document.getElementById('webhookInput').value;
+  closeModal('modalGoogleSync');
   showLoader('Connecting Sheet', 'Testing Google Apps Script webhook...');
   try {
     const res = await fetch('/api/webhook', {
@@ -873,7 +901,6 @@ async function saveWebhook() {
     hideLoader();
     if (res.ok) {
       appState = data;
-      closeModal('modalGoogleSync');
       renderApp();
       showToast('Google Sheets connected & synced');
     } else {

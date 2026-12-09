@@ -4,7 +4,6 @@ let activeSheetName = null;
 let isBusy = false;
 let progressTimer = null;
 
-// --- UI Feedback Helpers: Loader, Progress Bar, Action Lock & Toasts ---
 function setControlsDisabled(disabled) {
   document.querySelectorAll('button').forEach((btn) => {
     if (!disabled && btn.id === 'optAdminRole' && appState?.currentUser?.role !== 'super_admin') {
@@ -17,7 +16,7 @@ function setControlsDisabled(disabled) {
   });
 }
 
-function showLoader(title = 'Processing', sub = 'Please wait — syncing with master spreadsheet...') {
+function showLoader(title = 'Processing', sub = 'Please wait — auto-syncing with master spreadsheet...') {
   isBusy = true;
   setControlsDisabled(true);
 
@@ -76,7 +75,7 @@ function showToast(message, type = 'success') {
     toast.style.opacity = '0';
     toast.style.transition = 'opacity 0.3s ease';
     setTimeout(() => toast.remove(), 320);
-  }, 3400);
+  }, 3600);
 }
 
 function dismissBootScreen(showLogin = true) {
@@ -104,17 +103,17 @@ function toggleLoginPassword() {
   }
 }
 
-// Clear all fields inside the Grant Access modal
 function resetGrantModalFields() {
   document.getElementById('grantName').value = '';
   document.getElementById('grantEmail').value = '';
+  document.getElementById('grantPhone').value = '';
+  document.getElementById('grantNotes').value = '';
   document.getElementById('grantPassword').value = 'dcds@2026';
   document.getElementById('grantRole').value = 'viewer';
   document.getElementById('grantScopeType').value = 'spreadsheet';
   document.getElementById('grantSheetName').value = 'Sheet1';
   document.getElementById('grantCellRange').value = '';
-  document.getElementById('createdCredsBox').innerHTML = '';
-  document.getElementById('createdCredsBox').classList.add('hidden');
+  document.getElementById('grantSendEmail').checked = true;
   document.querySelectorAll('.grant-ss-cb').forEach((cb) => {
     cb.checked = false;
   });
@@ -122,7 +121,7 @@ function resetGrantModalFields() {
   toggleRangeInput();
 }
 
-// --- Initial Boot Sequence (Handles Render Cold Start Gracefully) ---
+// --- Initial Boot Sequence ---
 (async function bootApp() {
   const slowTimer = setTimeout(() => {
     document.getElementById('bootSlowHint').classList.remove('hidden');
@@ -133,7 +132,7 @@ function resetGrantModalFields() {
   try {
     if (savedUid) {
       document.getElementById('bootStatusText').textContent = 'Restoring authenticated workspace session...';
-      const res = await fetch(`/api/state/${encodeURIComponent(savedUid)}`);
+      const res = await fetch(`/api/state/${encodeURIComponent(savedUid)}?force=1`);
       clearTimeout(slowTimer);
       if (res.ok) {
         appState = await res.json();
@@ -152,6 +151,24 @@ function resetGrantModalFields() {
   }
   dismissBootScreen(true);
 })();
+
+// --- Auto-poll Google Sheet every 25s while tab is visible so direct sheet edits appear automatically ---
+setInterval(async () => {
+  if (appState && !isBusy && document.visibilityState === 'visible') {
+    const uid = localStorage.getItem('dcds_user_id');
+    if (!uid) return;
+    try {
+      const res = await fetch(`/api/state/${encodeURIComponent(uid)}`);
+      if (res.ok) {
+        const fresh = await res.json();
+        if (JSON.stringify(fresh.spreadsheets) !== JSON.stringify(appState.spreadsheets)) {
+          appState = fresh;
+          renderApp();
+        }
+      }
+    } catch (_) {}
+  }
+}, 25000);
 
 // --- Login Submit ---
 document.getElementById('loginForm').addEventListener('submit', async (e) => {
@@ -188,15 +205,28 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
   }
 });
 
-async function refreshState() {
+async function refreshState(force = false) {
   const uid = localStorage.getItem('dcds_user_id');
   if (!uid) return;
-  const res = await fetch(`/api/state/${uid}`);
+  const res = await fetch(`/api/state/${encodeURIComponent(uid)}${force ? '?force=1' : ''}`);
   if (res.ok) {
     appState = await res.json();
     renderApp();
   } else {
     logout();
+  }
+}
+
+async function pullLiveFromSheet() {
+  if (isBusy) return;
+  showLoader('Refreshing Data', 'Pulling latest edits directly from Google Sheets...');
+  try {
+    await refreshState(true);
+    hideLoader();
+    showToast('Synced latest rows from Google Sheets');
+  } catch (_) {
+    hideLoader();
+    showToast('Could not pull from Google Sheets', 'error');
   }
 }
 
@@ -224,7 +254,6 @@ function renderApp() {
   const isSuperAdmin = user.role === 'super_admin';
   const isAdminOrSuper = user.role === 'admin' || isSuperAdmin;
 
-  // Populate both Desktop and Mobile user display badges
   const subLabel = `${user.id}${user.email ? ' • ' + user.email : ''}`;
   document.getElementById('userNameDisplay').textContent = user.name;
   document.getElementById('userIdDisplay').textContent = subLabel;
@@ -234,8 +263,9 @@ function renderApp() {
 
   document.getElementById('btnNewSpreadsheet').classList.toggle('hidden', !isSuperAdmin);
   document.getElementById('btnGoogleSync').classList.toggle('hidden', !isSuperAdmin);
-  document.getElementById('btnSyncNow').classList.toggle('hidden', !(isAdminOrSuper && appState.isSynced));
-  document.getElementById('btnGrantAccess').classList.toggle('hidden', !(isSuperAdmin || user.role === 'editor'));
+  document.getElementById('btnRefreshSheet').classList.toggle('hidden', !appState.isSynced);
+  // ONLY Super Admin and Admin can grant access; Editors and Viewers cannot
+  document.getElementById('btnGrantAccess').classList.toggle('hidden', !isAdminOrSuper);
   document.getElementById('superAdminStructureControls').classList.toggle('hidden', !isSuperAdmin);
 
   // Users & Access Control sidebar panel: ONLY visible to Admin & Super Admin
@@ -243,7 +273,7 @@ function renderApp() {
   if (isAdminOrSuper && appState.users && appState.users.length > 0) {
     usersPanel.classList.remove('hidden');
     document.getElementById('userListContainer').innerHTML = appState.users.map(u => {
-      const canManageTarget =
+      const canChangePass =
         isSuperAdmin ||
         (user.role === 'admin' && u.role !== 'super_admin' && (u.role !== 'admin' || u.id === user.id));
       const canRevokeTarget =
@@ -258,23 +288,30 @@ function renderApp() {
             <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-royal-900 text-gold-400 shrink-0">${u.role.toUpperCase()}</span>
           </div>
           ${u.email ? `<div class="text-[11px] text-slate-500 truncate">${u.email}</div>` : ''}
+          ${u.phone ? `<div class="text-[11px] text-slate-500 truncate">${u.phone}</div>` : ''}
           <div class="text-[11px] text-slate-600 bg-white px-2.5 py-1 rounded-lg border border-slate-200 flex items-center justify-between">
             <span>Pass: <strong class="text-royal-900">${u.password || '••••••'}</strong></span>
           </div>
-          ${canManageTarget ? `
-            <div class="flex items-center gap-1.5 pt-1">
-              <button onclick="promptChangePassword('${u.id}', '${u.name.replace(/'/g, "'")}')"
-                class="flex-1 px-2 py-1 bg-gold-100 text-royal-900 border border-gold-500/40 hover:bg-gold-500 hover:text-royal-950 rounded-lg text-[11px] font-bold transition">
-                Change Pass
+          <div class="flex items-center gap-1.5 pt-1 flex-wrap">
+            ${isSuperAdmin ? `
+              <button onclick="openEditUserModal('${u.id}')"
+                class="flex-1 px-2 py-1 bg-royal-900 text-gold-400 hover:bg-royal-800 rounded-lg text-[11px] font-bold transition">
+                Edit Details
               </button>
-              ${canRevokeTarget ? `
-                <button onclick="revokeUserAccess('${u.id}', '${u.name.replace(/'/g, "'")}')"
-                  class="px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-600 hover:text-white rounded-lg text-[11px] font-bold transition">
-                  Revoke
-                </button>
-              ` : ''}
-            </div>
-          ` : ''}
+            ` : ''}
+            ${canChangePass ? `
+              <button onclick="promptChangePassword('${u.id}', '${u.name.replace(/'/g, "\'")}')"
+                class="flex-1 px-2 py-1 bg-gold-100 text-royal-900 border border-gold-500/40 hover:bg-gold-500 hover:text-royal-950 rounded-lg text-[11px] font-bold transition">
+                Pass
+              </button>
+            ` : ''}
+            ${canRevokeTarget ? `
+              <button onclick="revokeUserAccess('${u.id}', '${u.name.replace(/'/g, "\'")}')"
+                class="px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-600 hover:text-white rounded-lg text-[11px] font-bold transition">
+                Revoke
+              </button>
+            ` : ''}
+          </div>
         </div>
       `;
     }).join('');
@@ -282,7 +319,6 @@ function renderApp() {
     usersPanel.classList.add('hidden');
   }
 
-  // Sidebar spreadsheets (only those in DB)
   document.getElementById('ssCountBadge').textContent = appState.spreadsheets.length;
   const listEl = document.getElementById('spreadsheetList');
   if (!appState.spreadsheets.length) {
@@ -336,9 +372,9 @@ function renderActiveSpreadsheet() {
   document.getElementById('ssTitle').textContent = ss.name;
   document.getElementById('ssDesc').textContent = ss.description || '';
 
-  let scopeMsg = 'Super Admin • Full Sovereign Control';
-  if (user.role === 'admin') scopeMsg = 'Admin Access • Assigned Spreadsheets Only • Delete Rows & Manage Assigned Users';
-  if (user.role === 'editor') scopeMsg = `Editor Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • Read, Edit, Append & Share`;
+  let scopeMsg = 'Super Admin • Full Control & Auto-Sync Active';
+  if (user.role === 'admin') scopeMsg = 'Admin Access • Assigned Spreadsheets Only • Edit/Delete Rows & Create Editors/Viewers';
+  if (user.role === 'editor') scopeMsg = `Editor Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • View & Append New Rows Only`;
   if (user.role === 'viewer') scopeMsg = `Viewer Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • Strict Read-Only`;
   document.getElementById('scopeBanner').textContent = scopeMsg;
 
@@ -360,12 +396,16 @@ function renderActiveSpreadsheet() {
   const sheet = ss.sheets.find(sh => sh.name === activeSheetName);
   document.getElementById('rowCountBadge').textContent = `${sheet.rows.length} record(s)`;
 
-  const canEdit = user.role !== 'viewer';
-  const canDelete = user.role === 'admin' || user.role === 'super_admin';
   const isSuperAdmin = user.role === 'super_admin';
+  const isAdminOrSuper = user.role === 'admin' || isSuperAdmin;
+  // Append allowed for Editor, Admin, and Super Admin (Viewer cannot append)
+  const canAppend = user.role === 'editor' || isAdminOrSuper;
+  // Inline cell editing allowed ONLY for Admin & Super Admin (Editor can ONLY append new rows)
+  const canEditExistingCells = isAdminOrSuper;
+  const canDelete = isAdminOrSuper;
 
   const appendForm = document.getElementById('appendRowForm');
-  if (canEdit) {
+  if (canAppend) {
     appendForm.classList.remove('hidden');
     document.getElementById('appendInputsContainer').innerHTML = sheet.columns.map((col, idx) => `
       <div>
@@ -388,8 +428,8 @@ function renderActiveSpreadsheet() {
             <span><span class="text-gold-400 font-bold mr-1.5">${colLetter(i)}</span> ${c}</span>
             ${isSuperAdmin ? `
               <span class="inline-flex items-center gap-1">
-                <button onclick="promptRenameColumn(${i}, '${c.replace(/'/g, "'")}')" title="Rename Column" class="text-indigo-200 hover:text-gold-400 text-xs px-1 transition">✎</button>
-                <button onclick="removeColumn(${i}, '${c.replace(/'/g, "'")}')" title="Remove Column" class="text-indigo-200 hover:text-red-400 text-xs font-bold px-1 transition">×</button>
+                <button onclick="promptRenameColumn(${i}, '${c.replace(/'/g, "\'")}')" title="Rename Column" class="text-indigo-200 hover:text-gold-400 text-xs px-1 transition">✎</button>
+                <button onclick="removeColumn(${i}, '${c.replace(/'/g, "\'")}')" title="Remove Column" class="text-indigo-200 hover:text-red-400 text-xs font-bold px-1 transition">×</button>
               </span>
             ` : ''}
           </div>
@@ -410,7 +450,7 @@ function renderActiveSpreadsheet() {
     const cellsHtml = row.map((val, cIdx) => {
       const isRestricted = val === '🔒 [RESTRICTED]';
       const outOfBounds = bounds && (rIdx < bounds.r1 || rIdx > bounds.r2 || cIdx < bounds.c1 || cIdx > bounds.c2);
-      const cellEditable = canEdit && !isRestricted && !outOfBounds;
+      const cellEditable = canEditExistingCells && !isRestricted && !outOfBounds;
 
       if (cellEditable) {
         return `
@@ -439,6 +479,106 @@ function renderActiveSpreadsheet() {
   }).join('') || `<tr><td colspan="${sheet.columns.length + 2}" class="text-center py-10 text-xs text-slate-400">No matching records in this sheet.</td></tr>`;
 }
 
+// --- Super Admin: Edit User Details Modal ---
+function openEditUserModal(targetUserId) {
+  if (isBusy) return;
+  const target = appState.users.find((u) => u.id === targetUserId);
+  if (!target) return;
+
+  document.getElementById('editUserId').value = target.id;
+  document.getElementById('editUserName').value = target.name || '';
+  document.getElementById('editUserEmail').value = target.email || '';
+  document.getElementById('editUserPhone').value = target.phone || '';
+  document.getElementById('editUserNotes').value = target.notes || '';
+  document.getElementById('editUserPassword').value = target.password || '';
+  document.getElementById('editSendEmail').checked = Boolean(target.email);
+
+  const isTargetSuper = target.role === 'super_admin';
+  document.getElementById('editUserRoleScopeSection').classList.toggle('hidden', isTargetSuper);
+
+  if (!isTargetSuper) {
+    document.getElementById('editUserRole').value = target.role;
+    const assignedIds = target.scope?.spreadsheetIds || [];
+    document.getElementById('editSsCheckboxes').innerHTML = appState.spreadsheets.map((ss) => `
+      <label class="flex items-center gap-2 cursor-pointer py-0.5">
+        <input type="checkbox" value="${ss.id}" class="edit-ss-cb accent-royal-900" ${assignedIds.includes(ss.id) ? 'checked' : ''} />
+        <span class="font-medium text-royal-900">${ss.name}</span>
+      </label>
+    `).join('');
+
+    document.getElementById('editScopeType').value = target.scope?.type || 'spreadsheet';
+    document.getElementById('editSheetName').value = target.scope?.sheetName || 'Sheet1';
+    document.getElementById('editCellRange').value = target.scope?.cellRange || '';
+    toggleEditScopeFields();
+    toggleEditRangeInput();
+  }
+
+  openModal('modalEditUser');
+}
+
+function toggleEditScopeFields() {
+  const role = document.getElementById('editUserRole').value;
+  document.getElementById('editScopeGranularityBox').classList.toggle('hidden', role === 'admin');
+}
+
+function toggleEditRangeInput() {
+  const st = document.getElementById('editScopeType').value;
+  document.getElementById('editSheetNameWrap').classList.toggle('hidden', st === 'spreadsheet');
+  document.getElementById('editCellRangeWrap').classList.toggle('hidden', st !== 'range');
+}
+
+async function submitEditUser() {
+  if (isBusy) return;
+  const targetUserId = document.getElementById('editUserId').value;
+  const name = document.getElementById('editUserName').value.trim();
+  const password = document.getElementById('editUserPassword').value.trim();
+  if (!name || !password) return showToast('Name and password are required.', 'error');
+
+  const role = document.getElementById('editUserRole').value;
+  const spreadsheetIds = [...document.querySelectorAll('.edit-ss-cb:checked')].map((cb) => cb.value);
+  const scopeType = role === 'admin' ? 'spreadsheet' : document.getElementById('editScopeType').value;
+
+  const payload = {
+    actorId: appState.currentUser.id,
+    name,
+    email: document.getElementById('editUserEmail').value.trim(),
+    phone: document.getElementById('editUserPhone').value.trim(),
+    notes: document.getElementById('editUserNotes').value.trim(),
+    password,
+    role,
+    sendEmail: document.getElementById('editSendEmail').checked,
+    scope: {
+      type: scopeType,
+      spreadsheetIds,
+      sheetName: document.getElementById('editSheetName').value.trim() || 'Sheet1',
+      cellRange: document.getElementById('editCellRange').value.trim().toUpperCase()
+    }
+  };
+
+  closeModal('modalEditUser');
+  showLoader('Updating User', `Saving changes & syncing ${targetUserId}...`);
+  try {
+    const res = await fetch(`/api/users/${encodeURIComponent(targetUserId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    hideLoader();
+    if (res.ok) {
+      appState = data;
+      renderApp();
+      const emailSent = data.syncStatus?.emailResult?.sent;
+      showToast(emailSent ? `Updated ${targetUserId} & emailed notification` : `Updated ${targetUserId} & synced`);
+    } else {
+      showToast(data.error || 'Could not update user', 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while updating user', 'error');
+  }
+}
+
 // Change Password (Admin & Super Admin)
 async function promptChangePassword(targetUserId, targetName) {
   if (isBusy) return;
@@ -456,7 +596,7 @@ async function promptChangePassword(targetUserId, targetName) {
     if (res.ok) {
       appState = data;
       renderApp();
-      showToast(`Password updated for ${targetUserId}`);
+      showToast(`Password updated & auto-synced for ${targetUserId}`);
     } else {
       showToast(data.error || 'Could not change password', 'error');
     }
@@ -466,11 +606,11 @@ async function promptChangePassword(targetUserId, targetName) {
   }
 }
 
-// Revoke Access (Admin & Super Admin)
+// Revoke Access + Automated Revocation Email
 async function revokeUserAccess(targetUserId, targetName) {
   if (isBusy) return;
-  if (!confirm(`Revoke access and delete user ${targetName} (${targetUserId})? They will immediately lose access.`)) return;
-  showLoader('Revoking Access', `Removing ${targetUserId} from system...`);
+  if (!confirm(`Revoke access for ${targetName} (${targetUserId})? They will immediately lose access and receive a revocation email if Gmail is on file.`)) return;
+  showLoader('Revoking Access', `Removing ${targetUserId} & sending revocation notice...`);
   try {
     const res = await fetch(`/api/users/${encodeURIComponent(targetUserId)}`, {
       method: 'DELETE',
@@ -482,7 +622,8 @@ async function revokeUserAccess(targetUserId, targetName) {
     if (res.ok) {
       appState = data;
       renderApp();
-      showToast(`Access revoked for ${targetUserId}`);
+      const emailSent = data.syncStatus?.emailResult?.sent;
+      showToast(emailSent ? `Revoked ${targetUserId} & sent revocation email` : `Access revoked for ${targetUserId}`);
     } else {
       showToast(data.error || 'Could not revoke access', 'error');
     }
@@ -526,7 +667,7 @@ document.getElementById('appendRowForm').addEventListener('submit', async (e) =>
 
   const inputs = [...document.querySelectorAll('#appendInputsContainer input')];
   const rowValues = inputs.map(inp => inp.value);
-  showLoader('Appending Record', 'Saving new row & syncing...');
+  showLoader('Appending Record', 'Saving row & auto-syncing to Google Sheet...');
   try {
     const res = await fetch(`/api/spreadsheets/${activeSsId}/sheets/${encodeURIComponent(activeSheetName)}/rows`, {
       method: 'POST',
@@ -537,7 +678,7 @@ document.getElementById('appendRowForm').addEventListener('submit', async (e) =>
     if (res.ok) {
       appState = await res.json();
       renderApp();
-      showToast('New record added');
+      showToast('Row added & auto-synced to sheet');
     } else {
       const err = await res.json();
       showToast(err.error, 'error');
@@ -550,7 +691,7 @@ document.getElementById('appendRowForm').addEventListener('submit', async (e) =>
 
 async function updateCell(rowIndex, colIndex, value, inputEl) {
   if (isBusy) return;
-  showLoader('Saving Cell', 'Updating value & syncing to sheet...');
+  showLoader('Saving Cell', 'Updating value & auto-syncing to Google Sheet...');
   if (inputEl) inputEl.disabled = true;
 
   try {
@@ -563,7 +704,7 @@ async function updateCell(rowIndex, colIndex, value, inputEl) {
     if (inputEl) inputEl.disabled = false;
     if (res.ok) {
       appState = await res.json();
-      showToast('Cell saved');
+      showToast('Cell saved & auto-synced');
     } else {
       const err = await res.json();
       showToast(err.error, 'error');
@@ -579,7 +720,7 @@ async function updateCell(rowIndex, colIndex, value, inputEl) {
 async function deleteRow(rowIndex) {
   if (isBusy) return;
   if (!confirm(`Delete row ${rowIndex + 1}?`)) return;
-  showLoader('Deleting Record', 'Removing row from spreadsheet...');
+  showLoader('Deleting Record', 'Removing row & auto-syncing to Google Sheet...');
   try {
     const res = await fetch(`/api/spreadsheets/${activeSsId}/sheets/${encodeURIComponent(activeSheetName)}/rows/${rowIndex}`, {
       method: 'DELETE',
@@ -590,7 +731,7 @@ async function deleteRow(rowIndex) {
     if (res.ok) {
       appState = await res.json();
       renderApp();
-      showToast('Row deleted');
+      showToast('Row deleted & auto-synced');
     } else {
       const err = await res.json();
       showToast(err.error, 'error');
@@ -642,7 +783,7 @@ async function createSpreadsheet() {
   toggleNewSsColumns();
   closeModal('modalNewSpreadsheet');
 
-  showLoader('Creating Spreadsheet', `Initializing "${name}"...`);
+  showLoader('Creating Spreadsheet', `Initializing "${name}" & auto-syncing...`);
   try {
     const res = await fetch('/api/spreadsheets', {
       method: 'POST',
@@ -654,7 +795,7 @@ async function createSpreadsheet() {
     if (res.ok) {
       appState = data;
       renderApp();
-      showToast(`Created "${name}"`);
+      showToast(`Created "${name}" & auto-synced`);
     } else {
       showToast(data.error || 'Could not create spreadsheet', 'error');
     }
@@ -668,7 +809,7 @@ async function promptAddColumn() {
   if (isBusy) return;
   const colName = prompt('Enter new column header name:');
   if (!colName) return;
-  showLoader('Updating Schema', `Adding column "${colName}"...`);
+  showLoader('Updating Schema', `Adding column "${colName}" & auto-syncing...`);
   try {
     const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
       method: 'POST',
@@ -679,7 +820,7 @@ async function promptAddColumn() {
     if (res.ok) {
       appState = await res.json();
       renderApp();
-      showToast(`Column "${colName}" added`);
+      showToast(`Column "${colName}" added & auto-synced`);
     }
   } catch (err) {
     hideLoader();
@@ -708,7 +849,7 @@ async function promptRenameColumn(colIndex, currentName) {
     if (res.ok) {
       appState = await res.json();
       renderApp();
-      showToast('Column renamed');
+      showToast('Column renamed & auto-synced');
     }
   } catch (err) {
     hideLoader();
@@ -719,7 +860,7 @@ async function promptRenameColumn(colIndex, currentName) {
 async function removeColumn(colIndex, colName) {
   if (isBusy) return;
   if (!confirm(`Remove column "${colName}" and all data inside this column?`)) return;
-  showLoader('Removing Column', `Deleting "${colName}"...`);
+  showLoader('Removing Column', `Deleting "${colName}" & auto-syncing...`);
   try {
     const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
       method: 'POST',
@@ -735,7 +876,7 @@ async function removeColumn(colIndex, colName) {
     if (res.ok) {
       appState = await res.json();
       renderApp();
-      showToast(`Column "${colName}" removed`);
+      showToast(`Column "${colName}" removed & auto-synced`);
     } else {
       const err = await res.json();
       showToast(err.error, 'error');
@@ -758,7 +899,7 @@ async function promptAddSheet() {
     ? customColsRaw.split(',').map(s => s.trim()).filter(Boolean)
     : [];
 
-  showLoader('Adding Sheet Tab', `Creating tab "${sName}"...`);
+  showLoader('Adding Sheet Tab', `Creating tab "${sName}" & auto-syncing...`);
   try {
     const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
       method: 'POST',
@@ -769,7 +910,7 @@ async function promptAddSheet() {
     if (res.ok) {
       appState = await res.json();
       renderApp();
-      showToast(`Sheet tab "${sName}" created`);
+      showToast(`Sheet tab "${sName}" created & auto-synced`);
     }
   } catch (err) {
     hideLoader();
@@ -780,7 +921,7 @@ async function promptAddSheet() {
 async function deleteCurrentSpreadsheet() {
   if (isBusy) return;
   if (!confirm('Permanently delete this entire spreadsheet?')) return;
-  showLoader('Deleting Spreadsheet', 'Removing spreadsheet & syncing...');
+  showLoader('Deleting Spreadsheet', 'Removing spreadsheet & auto-syncing...');
   try {
     const res = await fetch(`/api/spreadsheets/${activeSsId}`, {
       method: 'DELETE',
@@ -792,7 +933,7 @@ async function deleteCurrentSpreadsheet() {
       appState = await res.json();
       activeSsId = null;
       renderApp();
-      showToast('Spreadsheet deleted');
+      showToast('Spreadsheet deleted & auto-synced');
     }
   } catch (err) {
     hideLoader();
@@ -805,8 +946,20 @@ function openGrantModal() {
   if (!appState.spreadsheets.length) {
     return showToast('Create at least one spreadsheet before granting access.', 'error');
   }
+
+  const actorRole = appState.currentUser.role;
+  if (actorRole !== 'super_admin' && actorRole !== 'admin') {
+    return showToast('Only Super Admin or Admin can create users.', 'error');
+  }
+
   document.getElementById('grantUserId').value = appState.nextDcdsId;
-  document.getElementById('optAdminRole').disabled = appState.currentUser.role !== 'super_admin';
+
+  // Role availability per actor:
+  // Super Admin -> Viewer, Editor, Admin
+  // Admin -> Viewer, Editor ONLY (cannot create Admin or Super Admin)
+  const optAdmin = document.getElementById('optAdminRole');
+  optAdmin.disabled = actorRole !== 'super_admin';
+  optAdmin.hidden = optAdmin.disabled;
 
   document.getElementById('grantSsCheckboxes').innerHTML = appState.spreadsheets.map(ss => `
     <label class="flex items-center gap-2 cursor-pointer py-0.5">
@@ -817,12 +970,14 @@ function openGrantModal() {
 
   document.getElementById('grantName').value = '';
   document.getElementById('grantEmail').value = '';
+  document.getElementById('grantPhone').value = '';
+  document.getElementById('grantNotes').value = '';
   document.getElementById('grantPassword').value = 'dcds@2026';
   document.getElementById('grantRole').value = 'viewer';
   document.getElementById('grantScopeType').value = 'spreadsheet';
   document.getElementById('grantSheetName').value = 'Sheet1';
   document.getElementById('grantCellRange').value = '';
-  document.getElementById('createdCredsBox').classList.add('hidden');
+  document.getElementById('grantSendEmail').checked = true;
 
   toggleScopeFields();
   toggleRangeInput();
@@ -851,8 +1006,11 @@ async function submitGrantAccess() {
     actorId: appState.currentUser.id,
     name: document.getElementById('grantName').value,
     email: document.getElementById('grantEmail').value,
+    phone: document.getElementById('grantPhone').value,
+    notes: document.getElementById('grantNotes').value,
     password: document.getElementById('grantPassword').value,
     role,
+    sendEmail: document.getElementById('grantSendEmail').checked,
     scope: {
       type: scopeType,
       spreadsheetIds,
@@ -864,7 +1022,7 @@ async function submitGrantAccess() {
   closeModal('modalGrantAccess');
   resetGrantModalFields();
 
-  showLoader('Generating User ID', 'Creating credentials & syncing to SheetVault...');
+  showLoader('Generating User ID', 'Creating credentials, syncing & emailing notice...');
   try {
     const res = await fetch('/api/users', {
       method: 'POST',
@@ -877,7 +1035,9 @@ async function submitGrantAccess() {
       appState = data.state;
       document.getElementById('grantUserId').value = appState.nextDcdsId;
       renderApp();
-      showToast(`Created ${data.createdUser.id} (${data.createdUser.role.toUpperCase()}) • Pass: ${data.createdUser.password}`);
+      const emailSent = data.syncStatus?.emailResult?.sent;
+      const emailTag = emailSent ? ' • Email sent!' : '';
+      showToast(`Created ${data.createdUser.id} (${data.createdUser.role.toUpperCase()}) • Pass: ${data.createdUser.password}${emailTag}`);
     } else {
       showToast(data.error, 'error');
     }
@@ -903,7 +1063,7 @@ async function saveWebhook() {
     if (res.ok) {
       appState = data;
       renderApp();
-      showToast('Google Sheets connected & synced');
+      showToast('Google Sheets connected & auto-synced');
     } else {
       showToast(data.error || 'Webhook connection failed', 'error');
     }

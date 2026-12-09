@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
   <title>DCDS SheetVault — Role-Based Spreadsheet Database</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -38,7 +38,7 @@
   </script>
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body class="min-h-screen flex flex-col font-sans selection:bg-gold-500 selection:text-royal-950">
+<body class="min-h-screen flex flex-col font-sans overflow-x-hidden selection:bg-gold-500 selection:text-royal-950">
 
   <!-- 1. INITIAL RENDER / SERVER BOOT SCREEN -->
   <div id="renderBootScreen" class="fixed inset-0 z-50 royal-hero-bg flex flex-col items-center justify-between p-6 text-white transition-opacity duration-500">
@@ -63,7 +63,7 @@
         <p id="bootStatusText" class="text-xs text-indigo-200/80">Waking server &amp; verifying encrypted workspace...</p>
       </div>
 
-      <div class="w-64 h-1.5 bg-royal-800/90 rounded-full overflow-hidden border border-white/10">
+      <div class="w-64 max-w-full h-1.5 bg-royal-800/90 rounded-full overflow-hidden border border-white/10">
         <div class="w-2/5 h-full bg-gradient-to-r from-gold-600 via-gold-400 to-gold-600 rounded-full animate-shimmer"></div>
       </div>
 
@@ -85,7 +85,7 @@
     <div class="bg-royal-900 border border-gold-500/40 text-white px-6 py-5 rounded-2xl shadow-2xl w-full max-w-sm space-y-3.5 animate-modal">
       <div class="flex items-center gap-3.5">
         <div class="w-6 h-6 border-2 border-gold-400 border-t-transparent rounded-full animate-spin shrink-0"></div>
-        <div>
+        <div class="min-w-0">
           <div id="actionLoaderTitle" class="text-xs font-bold tracking-wide text-gold-400 uppercase">Processing</div>
           <div id="actionLoaderSub" class="text-xs text-indigo-200">Please wait — syncing with master spreadsheet...</div>
         </div>
@@ -101,7 +101,7 @@
   </div>
 
   <!-- 3. TOAST NOTIFICATION BANNER -->
-  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 pointer-events-none"></div>
 
   <!-- 4. ROYAL LOGIN SCREEN -->
   <div id="loginScreen" class="hidden min-h-screen flex-col justify-between royal-hero-bg text-white">
@@ -110,9 +110,9 @@
         <div class="bg-white/95 backdrop-blur-md text-royal-950 border border-gold-500/40 rounded-3xl shadow-2xl overflow-hidden">
           <div class="h-1.5 w-full bg-gradient-to-r from-royal-800 via-gold-500 to-royal-800"></div>
 
-          <div class="p-8 sm:p-9">
+          <div class="p-6 sm:p-9">
             <div class="flex items-center gap-3.5 mb-7">
-              <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-royal-900 to-royal-700 border border-gold-500/60 text-gold-400 font-extrabold flex items-center justify-center text-xl shadow-md">
+              <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-royal-900 to-royal-700 border border-gold-500/60 text-gold-400 font-extrabold flex items-center justify-center text-xl shadow-md shrink-0">
                 DC
               </div>
               <div>
@@ -166,59 +166,78 @@
   </div>
 
   <!-- 5. MAIN WORKSPACE APPLICATION -->
-  <div id="appScreen" class="hidden min-h-screen flex-col">
-    <!-- Top Header: Brand on Left, Action Buttons & Logout Section Aligned on Right -->
-    <header class="bg-royal-900 text-white border-b border-gold-500/30 px-5 sm:px-7 py-3.5 flex items-center justify-between gap-4 shadow-md sticky top-0 z-30">
-      <div class="flex items-center gap-3 shrink-0">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-royal-800 to-royal-950 border border-gold-500/70 text-gold-400 font-extrabold flex items-center justify-center text-base shadow">
-          DC
-        </div>
-        <div>
-          <div class="flex items-center gap-2.5 flex-wrap">
-            <span class="font-extrabold tracking-tight text-white text-base">DCDS SheetVault</span>
-            <span id="roleBadge" class="px-2.5 py-0.5 text-[11px] font-bold tracking-wider rounded-full bg-gold-500/20 text-gold-400 border border-gold-500/40"></span>
+  <div id="appScreen" class="hidden min-h-screen w-full max-w-full flex-col overflow-x-hidden">
+    <!-- Mobile-First Responsive Header -->
+    <header class="w-full bg-royal-900 text-white border-b border-gold-500/30 px-4 sm:px-7 py-3 shadow-md sticky top-0 z-30">
+      <div class="w-full flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        
+        <!-- Row 1 on Mobile / Left on Desktop: Brand + User Profile & Logout on Right -->
+        <div class="w-full lg:w-auto flex items-center justify-between gap-2 min-w-0">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-royal-800 to-royal-950 border border-gold-500/70 text-gold-400 font-extrabold flex items-center justify-center text-sm sm:text-base shadow shrink-0">
+              DC
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-extrabold tracking-tight text-white text-sm sm:text-base truncate">DCDS SheetVault</span>
+                <span id="roleBadge" class="px-2 py-0.5 text-[10px] font-bold tracking-wider rounded-full bg-gold-500/20 text-gold-400 border border-gold-500/40 shrink-0"></span>
+              </div>
+              <p class="text-[11px] text-indigo-300/80 hidden sm:block">Enterprise Role-Based Data Governance</p>
+            </div>
           </div>
-          <p class="text-[11px] text-indigo-300/80 hidden sm:block">Enterprise Role-Based Data Governance</p>
-        </div>
-      </div>
 
-      <!-- Right-Aligned Actions + User Profile & Logout Section -->
-      <div class="ml-auto flex items-center justify-end gap-2.5 flex-wrap">
-        <button id="btnNewSpreadsheet" onclick="openModal('modalNewSpreadsheet')"
-          class="hidden px-3.5 py-2 bg-gold-500 hover:bg-gold-400 text-royal-950 text-xs font-bold rounded-xl shadow-sm transition-all active:scale-95">
-          + New Spreadsheet
-        </button>
-        <button id="btnGrantAccess" onclick="openGrantModal()"
-          class="hidden px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-sm transition-all active:scale-95">
-          + Grant Access / ID Gen
-        </button>
-        <button id="btnSyncNow" onclick="syncWithGoogleSheet('push')"
-          class="hidden px-3.5 py-2 bg-royal-700 hover:bg-royal-600 text-white border border-indigo-400/30 text-xs font-semibold rounded-xl transition-all active:scale-95 flex items-center gap-1.5">
-          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span>Sync to Sheet</span>
-        </button>
-        <button id="btnGoogleSync" onclick="openModal('modalGoogleSync')"
-          class="hidden px-3.5 py-2 bg-royal-800 hover:bg-royal-700 text-gold-400 border border-gold-500/30 text-xs font-semibold rounded-xl transition-all">
-          Sheet Config
-        </button>
-
-        <!-- Logout & Account Section Pinned Far Right -->
-        <div class="pl-3.5 ml-1 border-l border-white/15 flex items-center justify-end gap-3 shrink-0">
-          <div class="text-right">
-            <div id="userNameDisplay" class="text-xs font-bold text-white leading-tight"></div>
-            <div id="userIdDisplay" class="text-[11px] text-gold-400/90 font-semibold leading-tight mt-0.5"></div>
+          <!-- Mobile User Info & Logout (Visible < lg) -->
+          <div class="flex lg:hidden items-center justify-end gap-2 shrink-0">
+            <div class="text-right max-w-[115px] sm:max-w-[160px] min-w-0">
+              <div id="userNameDisplayMobile" class="text-[11px] font-bold text-white truncate"></div>
+              <div id="userIdDisplayMobile" class="text-[10px] text-gold-400/90 font-semibold truncate"></div>
+            </div>
+            <button onclick="logout()"
+              class="px-2.5 py-1.5 bg-white/10 hover:bg-red-600 text-white border border-white/15 rounded-xl text-[11px] font-bold transition shrink-0">
+              Logout
+            </button>
           </div>
-          <button onclick="logout()"
-            class="px-3.5 py-2 bg-white/10 hover:bg-red-600 text-white border border-white/15 rounded-xl text-xs font-bold transition shadow-xs">
-            Logout
+        </div>
+
+        <!-- Row 2 on Mobile / Right on Desktop: Responsive Wrapping Action Bar + Desktop Logout -->
+        <div class="w-full lg:w-auto lg:ml-auto flex flex-wrap items-center justify-start lg:justify-end gap-2">
+          <button id="btnNewSpreadsheet" onclick="openModal('modalNewSpreadsheet')"
+            class="hidden flex-1 sm:flex-none text-center px-3 py-2 bg-gold-500 hover:bg-gold-400 text-royal-950 text-xs font-bold rounded-xl shadow-sm transition-all active:scale-95 whitespace-nowrap">
+            + New Spreadsheet
           </button>
+          <button id="btnGrantAccess" onclick="openGrantModal()"
+            class="hidden flex-1 sm:flex-none text-center px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-sm transition-all active:scale-95 whitespace-nowrap">
+            + Grant Access
+          </button>
+          <button id="btnSyncNow" onclick="syncWithGoogleSheet('push')"
+            class="hidden flex-1 sm:flex-none justify-center px-3 py-2 bg-royal-700 hover:bg-royal-600 text-white border border-indigo-400/30 text-xs font-semibold rounded-xl transition-all active:scale-95 flex items-center gap-1.5 whitespace-nowrap">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+            <span>Sync to Sheet</span>
+          </button>
+          <button id="btnGoogleSync" onclick="openModal('modalGoogleSync')"
+            class="hidden flex-1 sm:flex-none text-center px-3 py-2 bg-royal-800 hover:bg-royal-700 text-gold-400 border border-gold-500/30 text-xs font-semibold rounded-xl transition-all whitespace-nowrap">
+            Sheet Config
+          </button>
+
+          <!-- Desktop User Profile & Logout Section (Visible >= lg) -->
+          <div class="hidden lg:flex pl-3.5 ml-1 border-l border-white/15 items-center justify-end gap-3 shrink-0">
+            <div class="text-right">
+              <div id="userNameDisplay" class="text-xs font-bold text-white leading-tight"></div>
+              <div id="userIdDisplay" class="text-[11px] text-gold-400/90 font-semibold leading-tight mt-0.5"></div>
+            </div>
+            <button onclick="logout()"
+              class="px-3.5 py-2 bg-white/10 hover:bg-red-600 text-white border border-white/15 rounded-xl text-xs font-bold transition shadow-xs">
+              Logout
+            </button>
+          </div>
         </div>
+
       </div>
     </header>
 
-    <div class="flex-1 flex flex-col md:flex-row">
-      <aside class="w-full md:w-80 bg-white border-r border-slate-200/90 p-5 flex flex-col justify-between shrink-0">
-        <div class="space-y-6">
+    <div class="flex-1 w-full max-w-full flex flex-col md:flex-row">
+      <aside class="w-full md:w-80 bg-white border-b md:border-b-0 md:border-r border-slate-200/90 p-4 sm:p-5 flex flex-col justify-between shrink-0">
+        <div class="space-y-5">
           <div>
             <div class="flex items-center justify-between mb-3">
               <h2 class="text-[11px] font-bold uppercase tracking-widest text-royal-800">Database Spreadsheets</h2>
@@ -237,8 +256,8 @@
         </div>
       </aside>
 
-      <main class="flex-1 p-5 sm:p-7 overflow-x-auto">
-        <div id="emptyState" class="hidden max-w-lg mx-auto my-16 bg-white border border-gold-500/30 rounded-3xl p-10 text-center shadow-sm animate-fade-up space-y-3">
+      <main class="flex-1 min-w-0 p-4 sm:p-7 overflow-x-hidden">
+        <div id="emptyState" class="hidden max-w-lg mx-auto my-10 sm:my-16 bg-white border border-gold-500/30 rounded-3xl p-7 sm:p-10 text-center shadow-sm animate-fade-up space-y-3">
           <div class="w-14 h-14 mx-auto rounded-2xl bg-royal-50 border border-royal-700/15 text-royal-800 text-xl font-extrabold flex items-center justify-center">
             DC
           </div>
@@ -246,55 +265,55 @@
           <p id="emptyStateHint" class="text-xs text-slate-500 leading-relaxed"></p>
         </div>
 
-        <div id="activeSpreadsheetView" class="hidden space-y-5 animate-fade-up">
-          <div class="flex flex-wrap items-start justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs">
-            <div class="space-y-1">
+        <div id="activeSpreadsheetView" class="hidden space-y-4 sm:space-y-5 animate-fade-up">
+          <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs">
+            <div class="space-y-1 min-w-0">
               <div class="flex items-center gap-2.5 flex-wrap">
-                <h2 id="ssTitle" class="text-xl font-extrabold text-royal-900 tracking-tight"></h2>
+                <h2 id="ssTitle" class="text-lg sm:text-xl font-extrabold text-royal-900 tracking-tight break-words"></h2>
                 <span id="rowCountBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600"></span>
               </div>
               <p id="ssDesc" class="text-xs text-slate-500"></p>
               <div class="pt-1">
-                <span id="scopeBanner" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-royal-50 border border-royal-700/15 text-xs font-semibold text-royal-800"></span>
+                <span id="scopeBanner" class="inline-block px-3 py-1 rounded-lg bg-royal-50 border border-royal-700/15 text-[11px] sm:text-xs font-semibold text-royal-800 leading-snug"></span>
               </div>
             </div>
 
             <div id="superAdminStructureControls" class="hidden flex items-center gap-2 flex-wrap">
               <button onclick="promptAddColumn()"
-                class="px-3.5 py-2 bg-royal-50 hover:bg-royal-100 text-royal-900 border border-royal-700/20 rounded-xl text-xs font-bold transition">
+                class="flex-1 sm:flex-none px-3 py-2 bg-royal-50 hover:bg-royal-100 text-royal-900 border border-royal-700/20 rounded-xl text-xs font-bold transition whitespace-nowrap">
                 + Add Column
               </button>
               <button onclick="promptAddSheet()"
-                class="px-3.5 py-2 bg-royal-50 hover:bg-royal-100 text-royal-900 border border-royal-700/20 rounded-xl text-xs font-bold transition">
+                class="flex-1 sm:flex-none px-3 py-2 bg-royal-50 hover:bg-royal-100 text-royal-900 border border-royal-700/20 rounded-xl text-xs font-bold transition whitespace-nowrap">
                 + Add Sheet Tab
               </button>
               <button onclick="deleteCurrentSpreadsheet()"
-                class="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl text-xs font-bold transition">
+                class="flex-1 sm:flex-none px-3 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl text-xs font-bold transition whitespace-nowrap">
                 Delete Spreadsheet
               </button>
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2.5">
-            <div class="flex items-center gap-2 flex-wrap" id="sheetTabs"></div>
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-2.5">
+            <div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0" id="sheetTabs"></div>
             <div class="relative w-full sm:w-64">
               <input id="gridSearchInput" type="text" oninput="renderActiveSpreadsheet()" placeholder="Filter rows in sheet..."
-                class="w-full pl-3.5 pr-8 py-1.5 bg-white border border-slate-300 rounded-xl text-xs focus:border-royal-700 focus:ring-2 focus:ring-gold-500/30 outline-none" />
+                class="w-full pl-3.5 pr-8 py-2 sm:py-1.5 bg-white border border-slate-300 rounded-xl text-xs focus:border-royal-700 focus:ring-2 focus:ring-gold-500/30 outline-none" />
               <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">⌕</span>
             </div>
           </div>
 
-          <form id="appendRowForm" class="hidden bg-white p-4 rounded-2xl border border-gold-500/30 shadow-xs flex flex-wrap items-end gap-3">
+          <form id="appendRowForm" class="hidden bg-white p-4 rounded-2xl border border-gold-500/30 shadow-xs flex flex-col sm:flex-row sm:items-end gap-3">
             <div id="appendInputsContainer" class="flex-1 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"></div>
             <button type="submit"
-              class="px-5 py-2 bg-royal-900 hover:bg-royal-800 text-gold-400 border border-gold-500/40 text-xs font-bold rounded-xl shadow-xs transition active:scale-95">
+              class="w-full sm:w-auto px-5 py-2.5 sm:py-2 bg-royal-900 hover:bg-royal-800 text-gold-400 border border-gold-500/40 text-xs font-bold rounded-xl shadow-xs transition active:scale-95">
               + Append Row
             </button>
           </form>
 
           <div class="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-sm">
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse text-sm">
+            <div class="overflow-x-auto w-full">
+              <table class="w-full text-left border-collapse text-sm min-w-[480px]">
                 <thead id="gridHead" class="bg-royal-900 text-white text-xs uppercase tracking-wider"></thead>
                 <tbody id="gridBody" class="divide-y divide-slate-200"></tbody>
               </table>
@@ -304,7 +323,7 @@
       </main>
     </div>
 
-    <footer class="bg-white border-t border-slate-200 px-6 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+    <footer class="bg-white border-t border-slate-200 px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left text-xs text-slate-500">
       <span>DCDS SheetVault — Role-Based Spreadsheet Database System</span>
       <span>
         Developed and managed by
@@ -318,7 +337,7 @@
 
   <!-- MODAL: CREATE NEW SPREADSHEET -->
   <div id="modalNewSpreadsheet" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
-    <div class="bg-white border border-gold-500/40 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-modal">
+    <div class="bg-white border border-gold-500/40 rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl animate-modal">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <h3 class="text-lg font-extrabold text-royal-900">Create New Spreadsheet</h3>
         <button onclick="closeModal('modalNewSpreadsheet')" class="text-slate-400 hover:text-royal-900 text-lg font-bold">×</button>
@@ -352,13 +371,13 @@
 
   <!-- MODAL: GRANT ACCESS & AUTO-ID GENERATOR -->
   <div id="modalGrantAccess" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
-    <div class="bg-white border border-gold-500/40 rounded-3xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl animate-modal">
+    <div class="bg-white border border-gold-500/40 rounded-3xl max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl animate-modal">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <h3 class="text-lg font-extrabold text-royal-900">Grant Access / Generate DCDS ID</h3>
         <button onclick="closeModal('modalGrantAccess')" class="text-slate-400 hover:text-royal-900 text-lg font-bold">×</button>
       </div>
 
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label class="block text-xs font-bold text-royal-900 mb-1">Auto User ID (Locked +1)</label>
           <input id="grantUserId" type="text" readonly class="w-full px-3.5 py-2 border border-gold-500/40 bg-royal-50 font-bold text-royal-900 rounded-xl text-sm cursor-not-allowed" />
@@ -369,7 +388,7 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label class="block text-xs font-bold text-royal-900 mb-1">User Full Name</label>
           <input id="grantName" type="text" placeholder="e.g. Rahul Singh" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
@@ -424,7 +443,7 @@
 
   <!-- MODAL: GOOGLE SHEETS SYNC -->
   <div id="modalGoogleSync" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
-    <div class="bg-white border border-gold-500/40 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-modal">
+    <div class="bg-white border border-gold-500/40 rounded-3xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl animate-modal">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <h3 class="text-lg font-extrabold text-royal-900">DCDS SheetVault — Google Sheets Sync</h3>
         <button onclick="closeModal('modalGoogleSync')" class="text-slate-400 hover:text-royal-900 text-lg font-bold">×</button>

@@ -1,5 +1,20 @@
+*,
+*::before,
+*::after,
+body,
+input,
+select,
+textarea,
+button,
+code,
+pre,
+table,
+th,
+td {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif !important;
+}
+
 body {
-  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   background-color: #FAF9F6;
   color: #16123B;
 }

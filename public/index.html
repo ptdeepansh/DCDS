@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DCDS — Role-Based Spreadsheet Database</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .cell-input:focus { outline: 2px solid #2563eb; background: #eff6ff; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- LOGIN SCREEN -->
+  <div id="loginScreen" class="min-h-screen flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl shadow-lg max-w-md w-full p-8">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-lg">DC</div>
+        <div>
+          <h1 class="text-xl font-bold text-slate-900">DCDS Data Portal</h1>
+          <p class="text-xs text-slate-500">Role-Based Spreadsheet Database System</p>
+        </div>
+      </div>
+
+      <form id="loginForm" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 mb-1">DCDS User ID or Gmail</label>
+          <input id="loginIdentifier" type="text" required placeholder="e.g. DCDS001 or superadmin@digitalcielo.com"
+            class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-600 mb-1">Password</label>
+          <input id="loginPassword" type="password" required placeholder="••••••••"
+            class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+        </div>
+        <p id="loginError" class="text-xs text-red-600 hidden"></p>
+        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-lg text-sm transition">
+          Sign In to Workspace
+        </button>
+      </form>
+
+      <div class="mt-6 pt-5 border-t border-slate-100">
+        <p class="text-xs font-semibold text-slate-500 mb-2">Quick Demo Logins (Click to fill):</p>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <button onclick="fillDemo('DCDS001','admin123')" class="p-2 text-left rounded-lg border border-slate-200 hover:bg-slate-50">
+            <span class="font-bold text-purple-700 block">Super Admin</span>
+            <span class="text-slate-500">DCDS001 / admin123</span>
+          </button>
+          <button onclick="fillDemo('DCDS002','admin123')" class="p-2 text-left rounded-lg border border-slate-200 hover:bg-slate-50">
+            <span class="font-bold text-amber-700 block">Admin (Scoped)</span>
+            <span class="text-slate-500">DCDS002 / admin123</span>
+          </button>
+          <button onclick="fillDemo('DCDS003','edit123')" class="p-2 text-left rounded-lg border border-slate-200 hover:bg-slate-50">
+            <span class="font-bold text-emerald-700 block">Editor (A1:B4)</span>
+            <span class="text-slate-500">DCDS003 / edit123</span>
+          </button>
+          <button onclick="fillDemo('DCDS004','view123')" class="p-2 text-left rounded-lg border border-slate-200 hover:bg-slate-50">
+            <span class="font-bold text-sky-700 block">Viewer (A1:B2)</span>
+            <span class="text-slate-500">DCDS004 / view123</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APPLICATION -->
+  <div id="appScreen" class="hidden min-h-screen flex flex-col">
+    <!-- Top Navbar -->
+    <header class="bg-white border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-blue-600 text-white font-bold flex items-center justify-center">DC</div>
+        <div>
+          <span class="font-bold text-slate-900">DCDS Spreadsheet DB</span>
+          <span id="roleBadge" class="ml-2 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-800"></span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btnNewSpreadsheet" onclick="openModal('modalNewSpreadsheet')" class="hidden px-3 py-1.5 bg-blue-600 text-white text-xs font-semibold rounded-lg hover:bg-blue-700">
+          + New Spreadsheet
+        </button>
+        <button id="btnGrantAccess" onclick="openGrantModal()" class="hidden px-3 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg hover:bg-emerald-700">
+          + Grant Access / ID Gen
+        </button>
+        <button id="btnGoogleSync" onclick="openModal('modalGoogleSync')" class="hidden px-3 py-1.5 bg-slate-800 text-white text-xs font-semibold rounded-lg hover:bg-slate-900">
+          Google Sheets Sync
+        </button>
+        <div class="pl-3 border-l border-slate-200 flex items-center gap-3">
+          <div class="text-right">
+            <div id="userNameDisplay" class="text-xs font-bold text-slate-800"></div>
+            <div id="userIdDisplay" class="text-[11px] text-slate-500"></div>
+          </div>
+          <button onclick="logout()" class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:bg-slate-100">
+            Logout
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Workspace Layout -->
+    <div class="flex-1 flex flex-col md:flex-row">
+      <!-- Sidebar: Assigned Spreadsheets -->
+      <aside class="w-full md:w-72 bg-white border-r border-slate-200 p-4 flex flex-col justify-between">
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Accessible Spreadsheets</h2>
+          <div id="spreadsheetList" class="space-y-1.5"></div>
+        </div>
+
+        <div id="usersDirectoryPanel" class="mt-8 pt-4 border-t border-slate-200 hidden">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Active Users</h3>
+          <div id="userListContainer" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+        </div>
+      </aside>
+
+      <!-- Main Spreadsheet Grid Area -->
+      <main class="flex-1 p-6 overflow-x-auto">
+        <div id="emptyState" class="hidden text-center py-20 text-slate-500">
+          No spreadsheets assigned to your account yet.
+        </div>
+
+        <div id="activeSpreadsheetView" class="hidden space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200">
+            <div>
+              <h2 id="ssTitle" class="text-lg font-bold text-slate-900"></h2>
+              <p id="ssDesc" class="text-xs text-slate-500"></p>
+              <p id="scopeBanner" class="mt-1.5 text-xs font-medium text-blue-700"></p>
+            </div>
+            <div id="superAdminStructureControls" class="hidden flex items-center gap-2">
+              <button onclick="promptAddColumn()" class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:bg-slate-50">
+                + Add Column
+              </button>
+              <button onclick="promptAddSheet()" class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:bg-slate-50">
+                + Add Sheet Tab
+              </button>
+              <button onclick="deleteCurrentSpreadsheet()" class="px-3 py-1.5 bg-red-50 text-red-600 border border-red-200 rounded-lg text-xs font-semibold hover:bg-red-100">
+                Delete Spreadsheet
+              </button>
+            </div>
+          </div>
+
+          <!-- Sheet Tabs -->
+          <div class="flex items-center gap-2 border-b border-slate-200 pb-2" id="sheetTabs"></div>
+
+          <!-- Add New Row Bar (Editor, Admin, Super Admin) -->
+          <form id="appendRowForm" class="hidden bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-end gap-3">
+            <div id="appendInputsContainer" class="flex-1 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"></div>
+            <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg">
+              + Append Row
+            </button>
+          </form>
+
+          <!-- Data Table -->
+          <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-sm">
+                <thead id="gridHead" class="bg-slate-100 border-b border-slate-200 text-xs uppercase text-slate-600"></thead>
+                <tbody id="gridBody" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL: CREATE NEW SPREADSHEET (Super Admin) -->
+  <div id="modalNewSpreadsheet" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+      <h3 class="text-lg font-bold">Create New Spreadsheet</h3>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Spreadsheet Name *</label>
+        <input id="newSsName" type="text" placeholder="e.g. Q4 Customer Contacts" class="w-full px-3 py-2 border rounded-lg text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Description / Purpose</label>
+        <input id="newSsDesc" type="text" placeholder="Optional notes about this database" class="w-full px-3 py-2 border rounded-lg text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Column Setup *</label>
+        <select id="newSsColumnMode" onchange="toggleNewSsColumns()" class="w-full px-3 py-2 border rounded-lg text-sm">
+          <option value="default">Default (Name, Phone Number)</option>
+          <option value="default_more">Default + More (Name, Phone Number + Extra Fields)</option>
+          <option value="fresh">Fresh (Start empty with your own custom columns only)</option>
+        </select>
+      </div>
+      <div id="newSsCustomColsWrap" class="hidden">
+        <label id="newSsCustomColsLabel" class="block text-xs font-semibold text-slate-600 mb-1">Extra Columns (Comma-separated)</label>
+        <input id="newSsExtraCols" type="text" placeholder="e.g. Area, Availability" class="w-full px-3 py-2 border rounded-lg text-sm" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('modalNewSpreadsheet')" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
+        <button onclick="createSpreadsheet()" class="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">Create Spreadsheet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: GRANT ACCESS & AUTO-ID GENERATOR -->
+  <div id="modalGrantAccess" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+      <h3 class="text-lg font-bold">Grant Access / Generate DCDS User ID</h3>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Auto User ID (Locked +1)</label>
+          <input id="grantUserId" type="text" readonly class="w-full px-3 py-2 border bg-slate-100 font-mono font-bold text-blue-700 rounded-lg text-sm cursor-not-allowed" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Assign Password *</label>
+          <input id="grantPassword" type="text" value="dcds@2026" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">User Full Name</label>
+          <input id="grantName" type="text" placeholder="e.g. Rahul Singh" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Gmail Address (Optional)</label>
+          <input id="grantEmail" type="email" placeholder="user@gmail.com" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Role *</label>
+        <select id="grantRole" onchange="toggleScopeFields()" class="w-full px-3 py-2 border rounded-lg text-sm">
+          <option value="viewer">Viewer (Read-Only assigned range/sheet)</option>
+          <option value="editor">Editor (Read, Append, Share — No Delete)</option>
+          <option id="optAdminRole" value="admin">Admin (Assigned Spreadsheets Only + Delete Rows)</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Select Spreadsheet(s) to Grant Access *</label>
+        <div id="grantSsCheckboxes" class="space-y-1 max-h-32 overflow-y-auto border rounded-lg p-2.5 text-xs"></div>
+      </div>
+
+      <div id="scopeGranularityBox" class="space-y-3 border-t pt-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Access Granularity</label>
+          <select id="grantScopeType" onchange="toggleRangeInput()" class="w-full px-3 py-2 border rounded-lg text-sm">
+            <option value="spreadsheet">Whole Spreadsheet</option>
+            <option value="sheet">Specific Sheet Tab Only</option>
+            <option value="range">Specific Cell Range (e.g. A1:B5)</option>
+          </select>
+        </div>
+        <div id="grantSheetNameWrap" class="hidden">
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Sheet Tab Name</label>
+          <input id="grantSheetName" type="text" value="Sheet1" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        </div>
+        <div id="grantCellRangeWrap" class="hidden">
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Cell Range (e.g. A1:B4)</label>
+          <input id="grantCellRange" type="text" placeholder="A1:B4" class="w-full px-3 py-2 border rounded-lg text-sm uppercase" />
+        </div>
+      </div>
+
+      <div id="createdCredsBox" class="hidden p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900 space-y-1"></div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('modalGrantAccess')" class="px-4 py-2 text-xs font-semibold border rounded-lg">Close</button>
+        <button onclick="submitGrantAccess()" class="px-4 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg">Create User & Grant Access</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: GOOGLE SHEETS SYNC (Super Admin) -->
+  <div id="modalGoogleSync" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4">
+      <h3 class="text-lg font-bold">Live Google Sheets Backup / Sync</h3>
+      <p class="text-xs text-slate-600">
+        Your Oracle Cloud server automatically saves all data locally to <code>database.json</code>. To mirror every change to a live Google Sheet in your Google Drive, paste your deployed Google Apps Script Web App URL below:
+      </p>
+      <input id="webhookInput" type="url" placeholder="https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec" class="w-full px-3 py-2 border rounded-lg text-xs" />
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('modalGoogleSync')" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
+        <button onclick="saveWebhook()" class="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg">Save Webhook</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let appState = null;
+    let activeSsId = null;
+    let activeSheetName = null;
+
+    function fillDemo(id, pass) {
+      document.getElementById('loginIdentifier').value = id;
+      document.getElementById('loginPassword').value = pass;
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const identifier = document.getElementById('loginIdentifier').value;
+      const password = document.getElementById('loginPassword').value;
+      const errEl = document.getElementById('loginError');
+      errEl.classList.add('hidden');
+
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.error || 'Login failed';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      appState = data;
+      localStorage.setItem('dcds_user_id', data.currentUser.id);
+      renderApp();
+    });
+
+    async function refreshState() {
+      const uid = localStorage.getItem('dcds_user_id');
+      if (!uid) return;
+      const res = await fetch(`/api/state/${uid}`);
+      if (res.ok) {
+        appState = await res.json();
+        renderApp();
+      } else {
+        logout();
+      }
+    }
+
+    function logout() {
+      localStorage.removeItem('dcds_user_id');
+      appState = null;
+      document.getElementById('appScreen').classList.add('hidden');
+      document.getElementById('loginScreen').classList.remove('hidden');
+    }
+
+    function renderApp() {
+      document.getElementById('loginScreen').classList.add('hidden');
+      document.getElementById('appScreen').classList.remove('hidden');
+
+      const user = appState.currentUser;
+      document.getElementById('userNameDisplay').textContent = user.name;
+      document.getElementById('userIdDisplay').textContent = `${user.id}${user.email ? ' • ' + user.email : ''}`;
+      document.getElementById('roleBadge').textContent = user.role.replace('_', ' ').toUpperCase();
+
+      document.getElementById('btnNewSpreadsheet').classList.toggle('hidden', user.role !== 'super_admin');
+      document.getElementById('btnGoogleSync').classList.toggle('hidden', user.role !== 'super_admin');
+      document.getElementById('btnGrantAccess').classList.toggle('hidden', !(user.role === 'super_admin' || user.role === 'editor'));
+      document.getElementById('superAdminStructureControls').classList.toggle('hidden', user.role !== 'super_admin');
+
+      const usersPanel = document.getElementById('usersDirectoryPanel');
+      if (appState.users && appState.users.length > 0) {
+        usersPanel.classList.remove('hidden');
+        document.getElementById('userListContainer').innerHTML = appState.users.map(u => `
+          <div class="p-2 rounded bg-slate-50 border border-slate-200">
+            <div class="font-bold text-slate-800">${u.id} — ${u.name}</div>
+            <div class="text-[11px] text-slate-500">${u.role.toUpperCase()} ${u.email ? '('+u.email+')' : ''}</div>
+          </div>
+        `).join('');
+      } else {
+        usersPanel.classList.add('hidden');
+      }
+
+      const listEl = document.getElementById('spreadsheetList');
+      if (!appState.spreadsheets.length) {
+        listEl.innerHTML = `<p class="text-xs text-slate-400">No spreadsheets accessible</p>`;
+        document.getElementById('emptyState').classList.remove('hidden');
+        document.getElementById('activeSpreadsheetView').classList.add('hidden');
+        return;
+      }
+
+      document.getElementById('emptyState').classList.add('hidden');
+      document.getElementById('activeSpreadsheetView').classList.remove('hidden');
+
+      if (!activeSsId || !appState.spreadsheets.some(s => s.id === activeSsId)) {
+        activeSsId = appState.spreadsheets[0].id;
+      }
+
+      listEl.innerHTML = appState.spreadsheets.map(ss => `
+        <button onclick="selectSpreadsheet('${ss.id}')"
+          class="w-full text-left px-3 py-2.5 rounded-lg text-xs font-semibold transition ${ss.id === activeSsId ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'hover:bg-slate-100 text-slate-700'}">
+          <div class="truncate">${ss.name}</div>
+          <div class="text-[11px] font-normal text-slate-400 truncate">${ss.sheets.length} sheet(s)</div>
+        </button>
+      `).join('');
+
+      renderActiveSpreadsheet();
+    }
+
+    function selectSpreadsheet(id) {
+      activeSsId = id;
+      activeSheetName = null;
+      renderApp();
+    }
+
+    function renderActiveSpreadsheet() {
+      const user = appState.currentUser;
+      const ss = appState.spreadsheets.find(s => s.id === activeSsId);
+      if (!ss) return;
+
+      document.getElementById('ssTitle').textContent = ss.name;
+      document.getElementById('ssDesc').textContent = ss.description || '';
+
+      let scopeMsg = 'Full Access';
+      if (user.role === 'admin') scopeMsg = 'Admin Access: Assigned Spreadsheets Only • Delete Rows Enabled';
+      if (user.role === 'editor') scopeMsg = `Editor Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • Read, Edit, Append & Share (No Delete)`;
+      if (user.role === 'viewer') scopeMsg = `Viewer Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • Strict Read-Only`;
+      document.getElementById('scopeBanner').textContent = scopeMsg;
+
+      if (!activeSheetName || !ss.sheets.some(sh => sh.name === activeSheetName)) {
+        activeSheetName = ss.sheets[0].name;
+      }
+
+      document.getElementById('sheetTabs').innerHTML = ss.sheets.map(sh => `
+        <button onclick="activeSheetName='${sh.name}'; renderActiveSpreadsheet();"
+          class="px-3.5 py-1.5 rounded-t-lg text-xs font-semibold ${sh.name === activeSheetName ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'}">
+          ${sh.name}
+        </button>
+      `).join('');
+
+      const sheet = ss.sheets.find(sh => sh.name === activeSheetName);
+      const canEdit = user.role !== 'viewer';
+      const canDelete = user.role === 'admin' || user.role === 'super_admin';
+      const isSuperAdmin = user.role === 'super_admin';
+
+      const appendForm = document.getElementById('appendRowForm');
+      if (canEdit) {
+        appendForm.classList.remove('hidden');
+        document.getElementById('appendInputsContainer').innerHTML = sheet.columns.map((col, idx) => `
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">${col}</label>
+            <input type="text" data-col-idx="${idx}" required placeholder="Enter ${col}" class="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs" />
+          </div>
+        `).join('');
+      } else {
+        appendForm.classList.add('hidden');
+      }
+
+      const colLetter = (i) => String.fromCharCode(65 + i);
+      document.getElementById('gridHead').innerHTML = `
+        <tr>
+          <th class="px-3 py-2.5 w-12 text-center border-r border-slate-200">#</th>
+          ${sheet.columns.map((c, i) => `
+            <th class="px-4 py-2.5 border-r border-slate-200">
+              <div class="flex items-center justify-between gap-2">
+                <span><span class="text-blue-600 font-bold mr-1">${colLetter(i)}</span> ${c}</span>
+                ${isSuperAdmin ? `
+                  <span class="inline-flex items-center gap-1">
+                    <button onclick="promptRenameColumn(${i}, '${c.replace(/'/g, "\\'")}')" title="Rename Column" class="text-slate-400 hover:text-blue-600 text-xs px-1">✎</button>
+                    <button onclick="removeColumn(${i}, '${c.replace(/'/g, "\\'")}')" title="Remove Column" class="text-slate-400 hover:text-red-600 text-xs font-bold px-1">×</button>
+                  </span>
+                ` : ''}
+              </div>
+            </th>
+          `).join('')}
+          ${canDelete ? '<th class="px-4 py-2.5 text-right">Actions</th>' : ''}
+        </tr>
+      `;
+
+      const bounds = sheet._rangeBounds || null;
+      document.getElementById('gridBody').innerHTML = sheet.rows.map((row, rIdx) => {
+        const cellsHtml = row.map((val, cIdx) => {
+          const isRestricted = val === '🔒 [RESTRICTED]';
+          const outOfBounds = bounds && (rIdx < bounds.r1 || rIdx > bounds.r2 || cIdx < bounds.c1 || cIdx > bounds.c2);
+          const cellEditable = canEdit && !isRestricted && !outOfBounds;
+
+          if (cellEditable) {
+            return `
+              <td class="p-0 border-r border-slate-200">
+                <input type="text" value="${val.replace(/"/g, '&quot;')}"
+                  onchange="updateCell(${rIdx}, ${cIdx}, this.value)"
+                  class="cell-input w-full px-4 py-2.5 text-sm bg-transparent" />
+              </td>
+            `;
+          }
+          return `<td class="px-4 py-2.5 border-r border-slate-200 ${isRestricted ? 'text-slate-400 italic bg-slate-50' : ''}">${val}</td>`;
+        }).join('');
+
+        return `
+          <tr class="hover:bg-slate-50/80">
+            <td class="px-3 py-2.5 text-center text-xs font-mono text-slate-400 border-r border-slate-200">${rIdx + 1}</td>
+            ${cellsHtml}
+            ${canDelete ? `
+              <td class="px-4 py-2.5 text-right">
+                <button onclick="deleteRow(${rIdx})" class="px-2.5 py-1 bg-red-50 text-red-600 hover:bg-red-100 rounded text-xs font-semibold">
+                  Delete
+                </button>
+              </td>` : ''}
+          </tr>
+        `;
+      }).join('') || `<tr><td colspan="${sheet.columns.length + 2}" class="text-center py-8 text-xs text-slate-400">No rows in this sheet yet.</td></tr>`;
+    }
+
+    document.getElementById('appendRowForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const inputs = [...document.querySelectorAll('#appendInputsContainer input')];
+      const rowValues = inputs.map(inp => inp.value);
+      const res = await fetch(`/api/spreadsheets/${activeSsId}/sheets/${encodeURIComponent(activeSheetName)}/rows`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: appState.currentUser.id, rowValues })
+      });
+      if (res.ok) {
+        appState = await res.json();
+        renderApp();
+      } else {
+        const err = await res.json();
+        alert(err.error);
+      }
+    });
+
+    async function updateCell(rowIndex, colIndex, value) {
+      const res = await fetch(`/api/spreadsheets/${activeSsId}/sheets/${encodeURIComponent(activeSheetName)}/cell`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: appState.currentUser.id, rowIndex, colIndex, value })
+      });
+      if (res.ok) {
+        appState = await res.json();
+      } else {
+        const err = await res.json();
+        alert(err.error);
+        refreshState();
+      }
+    }
+
+    async function deleteRow(rowIndex) {
+      if (!confirm(`Delete row ${rowIndex + 1}?`)) return;
+      const res = await fetch(`/api/spreadsheets/${activeSsId}/sheets/${encodeURIComponent(activeSheetName)}/rows/${rowIndex}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: appState.currentUser.id })
+      });
+      if (res.ok) {
+        appState = await res.json();
+        renderApp();
+      } else {
+        const err = await res.json();
+        alert(err.error);
+      }
+    }
+
+    function toggleNewSsColumns() {
+      const mode = document.getElementById('newSsColumnMode').value;
+      const wrap = document.getElementById('newSsCustomColsWrap');
+      const label = document.getElementById('newSsCustomColsLabel');
+      const input = document.getElementById('newSsExtraCols');
+
+      if (mode === 'default') {
+        wrap.classList.add('hidden');
+      } else if (mode === 'default_more') {
+        wrap.classList.remove('hidden');
+        label.textContent = 'Extra Columns to Add After Name & Phone Number (Comma-separated) *';
+        input.placeholder = 'e.g. Area, Availability, City';
+      } else if (mode === 'fresh') {
+        wrap.classList.remove('hidden');
+        label.textContent = 'Fresh Custom Columns (Comma-separated, no defaults) *';
+        input.placeholder = 'e.g. Item Code, Stock Qty, Warehouse';
+      }
+    }
+
+    async function createSpreadsheet() {
+      const name = document.getElementById('newSsName').value.trim();
+      if (!name) return alert('Spreadsheet name is required');
+      const description = document.getElementById('newSsDesc').value.trim();
+      const columnMode = document.getElementById('newSsColumnMode').value;
+      const extraColumns = document.getElementById('newSsExtraCols').value
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      if ((columnMode === 'default_more' || columnMode === 'fresh') && !extraColumns.length) {
+        return alert('Please enter at least one column name.');
+      }
+
+      const res = await fetch('/api/spreadsheets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: appState.currentUser.id, name, description, columnMode, extraColumns })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        appState = data;
+        document.getElementById('newSsName').value = '';
+        document.getElementById('newSsDesc').value = '';
+        document.getElementById('newSsExtraCols').value = '';
+        document.getElementById('newSsColumnMode').value = 'default';
+        toggleNewSsColumns();
+        closeModal('modalNewSpreadsheet');
+        renderApp();
+      } else {
+        alert(data.error || 'Could not create spreadsheet');
+      }
+    }
+
+    async function promptAddColumn() {
+      const colName = prompt('Enter new column header name:');
+      if (!colName) return;
+      const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: appState.currentUser.id, action: 'add_column', sheetName: activeSheetName, newColumnName: colName })
+      });
+      if (res.ok) {
+        appState = await res.json();
+        renderApp();
+      }
+    }
+
+    async function promptRenameColumn(colIndex, currentName) {
+      const newName = prompt(`Rename column "${currentName}" to:`, currentName);
+      if (!newName || newName.trim() === currentName) return;
+      const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actorId: appState.currentUser.id,
+          action: 'rename_column',
+          sheetName: activeSheetName,
+          colIndex,
+          newColumnName: newName.trim()
+        })
+      });
+      if (res.ok) {
+        appState = await res.json();
+        renderApp();
+      }
+    }
+
+    async function removeColumn(colIndex, colName) {
+      if (!confirm(`Remove column "${colName}" and all data inside this column?`)) return;
+      const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actorId: appState.currentUser.id,
+          action: 'remove_column',
+          sheetName: activeSheetName,
+          colIndex
+        })
+      });
+      if (res.ok) {
+        appState = await res.json();
+        renderApp();
+      } else {
+        const err = await res.json();
+        alert(err.error);
+      }
+    }
+
+    async function promptAddSheet() {
+      const sName = prompt('Enter new Sheet Tab name:');
+      if (!sName) return;
+      const customColsRaw = prompt(
+        'Enter comma-separated columns for this tab (or leave blank to use Default: Name, Phone Number):',
+        ''
+      );
+      const columns = customColsRaw
+        ? customColsRaw.split(',').map(s => s.trim()).filter(Boolean)
+        : [];
+
+      const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: appState.currentUser.id, action: 'add_sheet', sheetName: sName, columns })
+      });
+      if (res.ok) {
+        appState = await res.json();
+        renderApp();
+      }
+    }
+
+    async function deleteCurrentSpreadsheet() {
+      if (!confirm('Permanently delete this entire spreadsheet?')) return;
+      const res = await fetch(`/api/spreadsheets/${activeSsId}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: appState.currentUser.id })
+      });
+      if (res.ok) {
+        appState = await res.json();
+        activeSsId = null;
+        renderApp();
+      }
+    }
+
+    function openGrantModal() {
+      document.getElementById('grantUserId').value = appState.nextDcdsId;
+      document.getElementById('createdCredsBox').classList.add('hidden');
+      document.getElementById('optAdminRole').disabled = appState.currentUser.role !== 'super_admin';
+
+      document.getElementById('grantSsCheckboxes').innerHTML = appState.spreadsheets.map(ss => `
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" value="${ss.id}" class="grant-ss-cb" checked />
+          <span>${ss.name}</span>
+        </label>
+      `).join('');
+
+      toggleScopeFields();
+      openModal('modalGrantAccess');
+    }
+
+    function toggleScopeFields() {
+      const role = document.getElementById('grantRole').value;
+      document.getElementById('scopeGranularityBox').classList.toggle('hidden', role === 'admin');
+    }
+
+    function toggleRangeInput() {
+      const st = document.getElementById('grantScopeType').value;
+      document.getElementById('grantSheetNameWrap').classList.toggle('hidden', st === 'spreadsheet');
+      document.getElementById('grantCellRangeWrap').classList.toggle('hidden', st !== 'range');
+    }
+
+    async function submitGrantAccess() {
+      const role = document.getElementById('grantRole').value;
+      const spreadsheetIds = [...document.querySelectorAll('.grant-ss-cb:checked')].map(cb => cb.value);
+      if (!spreadsheetIds.length) return alert('Select at least one spreadsheet.');
+
+      const scopeType = role === 'admin' ? 'spreadsheet' : document.getElementById('grantScopeType').value;
+      const scope = {
+        type: scopeType,
+        spreadsheetIds,
+        sheetName: document.getElementById('grantSheetName').value.trim() || 'Sheet1',
+        cellRange: document.getElementById('grantCellRange').value.trim().toUpperCase()
+      };
+
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actorId: appState.currentUser.id,
+          name: document.getElementById('grantName').value,
+          email: document.getElementById('grantEmail').value,
+          password: document.getElementById('grantPassword').value,
+          role,
+          scope
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        appState = data.state;
+        document.getElementById('grantUserId').value = appState.nextDcdsId;
+        const box = document.getElementById('createdCredsBox');
+        box.innerHTML = `
+          <strong>Access Created Successfully! Share these credentials:</strong><br/>
+          User ID: <code>${data.createdUser.id}</code> ${data.createdUser.email ? '| Gmail: ' + data.createdUser.email : ''}<br/>
+          Password: <code>${data.createdUser.password}</code> | Role: <b>${data.createdUser.role.toUpperCase()}</b>
+        `;
+        box.classList.remove('hidden');
+        renderApp();
+      } else {
+        alert(data.error);
+      }
+    }
+
+    async function saveWebhook() {
+      const webhookUrl = document.getElementById('webhookInput').value;
+      const res = await fetch('/api/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: appState.currentUser.id, webhookUrl })
+      });
+      if (res.ok) {
+        appState = await res.json();
+        closeModal('modalGoogleSync');
+        alert('Google Sheets Sync Webhook saved!');
+      }
+    }
+
+    function openModal(id) {
+      if (id === 'modalGoogleSync') {
+        document.getElementById('webhookInput').value = appState.googleSheetWebhook || '';
+      }
+      const el = document.getElementById(id);
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    }
+
+    if (localStorage.getItem('dcds_user_id')) {
+      refreshState();
+    }
+  </script>
+</body>
+</html>

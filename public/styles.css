@@ -23,7 +23,6 @@ body {
   overflow-x: hidden;
 }
 
-/* Royal Background Mesh */
 .royal-hero-bg {
   background-color: #0D0A26;
   background-image:
@@ -32,7 +31,6 @@ body {
     radial-gradient(at 50% 50%, rgba(33, 27, 84, 0.8) 0px, transparent 80%);
 }
 
-/* Smooth Keyframe Animations */
 @keyframes floatCrest {
   0%, 100% { transform: translateY(0px); }
   50% { transform: translateY(-6px); }
@@ -59,27 +57,12 @@ body {
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
-.animate-float {
-  animation: floatCrest 3.4s ease-in-out infinite;
-}
+.animate-float { animation: floatCrest 3.4s ease-in-out infinite; }
+.animate-pulse-ring { animation: pulseRing 2.2s cubic-bezier(0.24, 0, 0.38, 1) infinite; }
+.animate-shimmer { animation: shimmerBar 1.8s ease-in-out infinite; }
+.animate-fade-up { animation: fadeSlideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-modal { animation: modalPop 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 
-.animate-pulse-ring {
-  animation: pulseRing 2.2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
-}
-
-.animate-shimmer {
-  animation: shimmerBar 1.8s ease-in-out infinite;
-}
-
-.animate-fade-up {
-  animation: fadeSlideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.animate-modal {
-  animation: modalPop 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* Cell Focus & Scrollbar Polish */
 .cell-input {
   transition: background-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -90,20 +73,7 @@ body {
   box-shadow: inset 0 0 0 2px #D4AF37;
 }
 
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: #F1EFEA;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #C7C2D9;
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #312978;
-}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #F1EFEA; }
+::-webkit-scrollbar-thumb { background: #C7C2D9; border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: #312978; }

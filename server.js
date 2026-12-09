@@ -12,7 +12,7 @@ app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Default Initial Database Seed
+// Clean Initial Database (Only Super Admin DCDS001, zero dummy spreadsheets)
 const DEFAULT_DB = {
   googleSheetWebhook: '',
   users: [
@@ -23,88 +23,48 @@ const DEFAULT_DB = {
       password: 'admin123',
       role: 'super_admin',
       scope: { type: 'all' }
-    },
-    {
-      id: 'DCDS002',
-      name: 'Operations Admin',
-      email: 'admin@digitalcielo.com',
-      password: 'admin123',
-      role: 'admin',
-      scope: { type: 'spreadsheet', spreadsheetIds: ['ss_1'] }
-    },
-    {
-      id: 'DCDS003',
-      name: 'Sales Editor',
-      email: 'editor@digitalcielo.com',
-      password: 'edit123',
-      role: 'editor',
-      scope: {
-        type: 'range',
-        spreadsheetIds: ['ss_1'],
-        sheetName: 'Sheet1',
-        cellRange: 'A1:B4'
-      }
-    },
-    {
-      id: 'DCDS004',
-      name: 'Audit Viewer',
-      email: 'viewer@digitalcielo.com',
-      password: 'view123',
-      role: 'viewer',
-      scope: {
-        type: 'range',
-        spreadsheetIds: ['ss_1'],
-        sheetName: 'Sheet1',
-        cellRange: 'A1:B2'
-      }
     }
   ],
-  spreadsheets: [
-    {
-      id: 'ss_1',
-      name: 'Client Leads & Contacts 2026',
-      description: 'Primary inbound leads and verified phone directory',
-      sheets: [
-        {
-          name: 'Sheet1',
-          columns: ['Name', 'Phone Number'],
-          rows: [
-            ['Aarav Sharma', '+91 98765 43210'],
-            ['Priya Nair', '+91 91234 56789'],
-            ['Rohan Verma', '+91 99887 76655'],
-            ['Ananya Iyer', '+91 98111 22334'],
-            ['Vikram Malhotra', '+91 97654 32109']
-          ]
-        },
-        {
-          name: 'FollowUps',
-          columns: ['Name', 'Phone Number'],
-          rows: [
-            ['Kabir Das', '+91 90000 11111'],
-            ['Meera Joshi', '+91 90000 22222']
-          ]
-        }
-      ]
-    },
-    {
-      id: 'ss_2',
-      name: 'Executive & Vendor Directory',
-      description: 'Confidential vendor contacts (Hidden from restricted Admins)',
-      sheets: [
-        {
-          name: 'Sheet1',
-          columns: ['Name', 'Phone Number'],
-          rows: [
-            ['Suresh Menon', '+91 88888 12345'],
-            ['Kavita Rao', '+91 77777 54321']
-          ]
-        }
-      ]
-    }
-  ]
+  spreadsheets: []
 };
 
 let memoryDB = null;
+
+async function pullFromGoogleSheets(webhookUrl) {
+  if (!webhookUrl || !webhookUrl.startsWith('https://')) return null;
+  try {
+    const resp = await fetch(webhookUrl);
+    const remoteData = await resp.json();
+    if (
+      remoteData &&
+      !remoteData.empty &&
+      Array.isArray(remoteData.users) &&
+      Array.isArray(remoteData.spreadsheets)
+    ) {
+      remoteData.googleSheetWebhook = webhookUrl;
+      return remoteData;
+    }
+  } catch (err) {
+    console.error('Google Sheets pull warning:', err.message);
+  }
+  return null;
+}
+
+async function pushToGoogleSheets(webhookUrl, data) {
+  if (!webhookUrl || !webhookUrl.startsWith('https://')) return false;
+  try {
+    const resp = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'syncAll', payload: data })
+    });
+    const resJson = await resp.json();
+    return Boolean(resJson && resJson.ok);
+  } catch (err) {
+    console.error('Google Sheets push warning:', err.message);
+    return false;
+  }
+}
 
 // Load database from Google Sheets on server startup (if configured)
 async function initDB() {
@@ -115,20 +75,12 @@ async function initDB() {
     } catch (_) {}
   }
 
-  if (savedWebhook && savedWebhook.startsWith('https://')) {
-    try {
-      const resp = await fetch(savedWebhook);
-      const remoteData = await resp.json();
-      if (remoteData && !remoteData.empty && Array.isArray(remoteData.users) && Array.isArray(remoteData.spreadsheets)) {
-        remoteData.googleSheetWebhook = savedWebhook;
-        memoryDB = remoteData;
-        fs.writeFileSync(DB_FILE, JSON.stringify(memoryDB, null, 2), 'utf8');
-        console.log('Loaded live database from Google Sheets successfully.');
-        return;
-      }
-    } catch (err) {
-      console.error('Could not load from Google Sheets on boot, falling back to local/default:', err.message);
-    }
+  const remoteData = await pullFromGoogleSheets(savedWebhook);
+  if (remoteData) {
+    memoryDB = remoteData;
+    fs.writeFileSync(DB_FILE, JSON.stringify(memoryDB, null, 2), 'utf8');
+    console.log('Loaded live database from Google Sheets successfully.');
+    return;
   }
 
   if (fs.existsSync(DB_FILE)) {
@@ -158,11 +110,7 @@ function writeDB(data) {
 
   const targetWebhook = ENV_WEBHOOK || data.googleSheetWebhook;
   if (targetWebhook && targetWebhook.startsWith('https://')) {
-    fetch(targetWebhook, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'syncAll', payload: data })
-    }).catch((e) => console.error('Google Sheet Sync Warning:', e.message));
+    pushToGoogleSheets(targetWebhook, data);
   }
 }
 
@@ -205,12 +153,15 @@ function parseRange(rangeStr) {
 // Filter database response based on authenticated user's role & scope
 function filterStateForUser(db, user) {
   const nextId = getNextDcdsId(db.users);
+  const activeWebhook = ENV_WEBHOOK || db.googleSheetWebhook || '';
+
   if (user.role === 'super_admin') {
     return {
       currentUser: user,
       nextDcdsId: nextId,
-      googleSheetWebhook: ENV_WEBHOOK || db.googleSheetWebhook || '',
-      users: db.users,
+      googleSheetWebhook: activeWebhook,
+      isSynced: Boolean(activeWebhook),
+      users: db.users, // Full user list with passwords for Super Admin
       spreadsheets: db.spreadsheets
     };
   }
@@ -243,10 +194,22 @@ function filterStateForUser(db, user) {
       };
     });
 
+  // Only Admin (and Super Admin above) can view users & passwords; Editors/Viewers receive []
+  let visibleUsers = [];
+  if (user.role === 'admin') {
+    visibleUsers = db.users.filter(
+      (u) =>
+        u.role !== 'super_admin' &&
+        (u.id === user.id ||
+          (u.scope?.spreadsheetIds || []).some((id) => allowedIds.includes(id)))
+    );
+  }
+
   return {
     currentUser: user,
     nextDcdsId: nextId,
-    users: user.role === 'editor' ? db.users.map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, scope: u.scope })) : [],
+    isSynced: Boolean(activeWebhook),
+    users: visibleUsers,
     spreadsheets: filteredSpreadsheets
   };
 }
@@ -273,11 +236,42 @@ app.post('/api/login', (req, res) => {
 app.get('/api/state/:userId', (req, res) => {
   const db = readDB();
   const user = db.users.find((u) => u.id === req.params.userId);
-  if (!user) return res.status(404).json({ error: 'User not found' });
+  if (!user) return res.status(404).json({ error: 'User not found or access revoked' });
   res.json(filterStateForUser(db, user));
 });
 
-// Create New Spreadsheet (Super Admin Only: mode = 'default' | 'default_more' | 'fresh')
+// Manual Two-Way Sync with Google Sheets (Admin & Super Admin)
+app.post('/api/sync', async (req, res) => {
+  const { actorId, direction } = req.body;
+  const db = readDB();
+  const actor = db.users.find((u) => u.id === actorId);
+  if (!actor || (actor.role !== 'super_admin' && actor.role !== 'admin')) {
+    return res.status(403).json({ error: 'Only Admin or Super Admin can trigger spreadsheet sync.' });
+  }
+  const targetWebhook = ENV_WEBHOOK || db.googleSheetWebhook;
+  if (!targetWebhook) {
+    return res.status(400).json({ error: 'No Google Sheet Webhook URL configured yet.' });
+  }
+
+  if (direction === 'pull') {
+    const remoteData = await pullFromGoogleSheets(targetWebhook);
+    if (!remoteData) {
+      return res.status(502).json({ error: 'Could not pull data from Google Sheets (or sheet is empty).' });
+    }
+    memoryDB = remoteData;
+    fs.writeFileSync(DB_FILE, JSON.stringify(memoryDB, null, 2), 'utf8');
+    const refreshedActor = memoryDB.users.find((u) => u.id === actorId) || actor;
+    return res.json({ message: 'Pulled latest data from Google Sheets.', state: filterStateForUser(memoryDB, refreshedActor) });
+  }
+
+  const ok = await pushToGoogleSheets(targetWebhook, db);
+  if (!ok) {
+    return res.status(502).json({ error: 'Failed to push data to Google Sheets.' });
+  }
+  res.json({ message: 'Synced all spreadsheets and users to Google Sheets.', state: filterStateForUser(db, actor) });
+});
+
+// Create New Spreadsheet (Super Admin Only)
 app.post('/api/spreadsheets', (req, res) => {
   const { actorId, name, description, columnMode, extraColumns } = req.body;
   const db = readDB();
@@ -328,6 +322,12 @@ app.delete('/api/spreadsheets/:ssId', (req, res) => {
     return res.status(403).json({ error: 'Only Super Admin can delete spreadsheets.' });
   }
   db.spreadsheets = db.spreadsheets.filter((s) => s.id !== req.params.ssId);
+  // Clean up revoked spreadsheet ID from user scopes
+  db.users.forEach((u) => {
+    if (u.scope && Array.isArray(u.scope.spreadsheetIds)) {
+      u.scope.spreadsheetIds = u.scope.spreadsheetIds.filter((id) => id !== req.params.ssId);
+    }
+  });
   writeDB(db);
   res.json(filterStateForUser(db, actor));
 });
@@ -471,15 +471,63 @@ app.post('/api/users', (req, res) => {
   res.json({ createdUser: newUser, state: filterStateForUser(db, actor) });
 });
 
+// Change User Password (ONLY Admin & Super Admin)
+app.put('/api/users/:targetUserId/password', (req, res) => {
+  const { actorId, newPassword } = req.body;
+  const db = readDB();
+  const actor = db.users.find((u) => u.id === actorId);
+  if (!actor || (actor.role !== 'super_admin' && actor.role !== 'admin')) {
+    return res.status(403).json({ error: 'Only Admin or Super Admin can change passwords.' });
+  }
+  const target = db.users.find((u) => u.id === req.params.targetUserId);
+  if (!target) return res.status(404).json({ error: 'Target user not found.' });
+
+  if (actor.role === 'admin') {
+    if (target.role === 'super_admin' || (target.role === 'admin' && target.id !== actor.id)) {
+      return res.status(403).json({ error: 'Admin cannot change passwords of Super Admin or other Admins.' });
+    }
+  }
+
+  const cleanPass = String(newPassword || '').trim();
+  if (!cleanPass) return res.status(400).json({ error: 'Password cannot be empty.' });
+
+  target.password = cleanPass;
+  writeDB(db);
+  res.json(filterStateForUser(db, actor));
+});
+
+// Revoke User Access / Delete User (ONLY Admin & Super Admin)
+app.delete('/api/users/:targetUserId', (req, res) => {
+  const { actorId } = req.body;
+  const db = readDB();
+  const actor = db.users.find((u) => u.id === actorId);
+  if (!actor || (actor.role !== 'super_admin' && actor.role !== 'admin')) {
+    return res.status(403).json({ error: 'Only Admin or Super Admin can revoke user access.' });
+  }
+  const target = db.users.find((u) => u.id === req.params.targetUserId);
+  if (!target) return res.status(404).json({ error: 'User not found.' });
+  if (target.role === 'super_admin' || target.id === actor.id) {
+    return res.status(403).json({ error: 'Cannot revoke Super Admin or your own active account.' });
+  }
+  if (actor.role === 'admin' && target.role === 'admin') {
+    return res.status(403).json({ error: 'Only Super Admin can revoke another Admin.' });
+  }
+
+  db.users = db.users.filter((u) => u.id !== req.params.targetUserId);
+  writeDB(db);
+  res.json(filterStateForUser(db, actor));
+});
+
 // Save Google Sheets Webhook URL (Super Admin Only)
-app.post('/api/webhook', (req, res) => {
+app.post('/api/webhook', async (req, res) => {
   const { actorId, webhookUrl } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
   if (!actor || actor.role !== 'super_admin') {
     return res.status(403).json({ error: 'Only Super Admin can configure Google Sheets sync.' });
   }
-  db.googleSheetWebhook = String(webhookUrl || '').trim();
+  const cleanUrl = String(webhookUrl || '').trim();
+  db.googleSheetWebhook = cleanUrl;
   writeDB(db);
   res.json(filterStateForUser(db, actor));
 });

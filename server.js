@@ -6,6 +6,7 @@ const cors = require('cors');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const DB_FILE = path.join(__dirname, 'database.json');
+const ENV_WEBHOOK = process.env.GOOGLE_SHEET_WEBHOOK || '';
 
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
@@ -103,24 +104,61 @@ const DEFAULT_DB = {
   ]
 };
 
-// Load or Initialize Database
-function readDB() {
-  if (!fs.existsSync(DB_FILE)) {
-    fs.writeFileSync(DB_FILE, JSON.stringify(DEFAULT_DB, null, 2), 'utf8');
-    return JSON.parse(JSON.stringify(DEFAULT_DB));
+let memoryDB = null;
+
+// Load database from Google Sheets on server startup (if configured)
+async function initDB() {
+  let savedWebhook = ENV_WEBHOOK;
+  if (!savedWebhook && fs.existsSync(DB_FILE)) {
+    try {
+      savedWebhook = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')).googleSheetWebhook || '';
+    } catch (_) {}
   }
-  try {
-    return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-  } catch (err) {
-    console.error('Error reading DB:', err);
-    return JSON.parse(JSON.stringify(DEFAULT_DB));
+
+  if (savedWebhook && savedWebhook.startsWith('https://')) {
+    try {
+      const resp = await fetch(savedWebhook);
+      const remoteData = await resp.json();
+      if (remoteData && !remoteData.empty && Array.isArray(remoteData.users) && Array.isArray(remoteData.spreadsheets)) {
+        remoteData.googleSheetWebhook = savedWebhook;
+        memoryDB = remoteData;
+        fs.writeFileSync(DB_FILE, JSON.stringify(memoryDB, null, 2), 'utf8');
+        console.log('Loaded live database from Google Sheets successfully.');
+        return;
+      }
+    } catch (err) {
+      console.error('Could not load from Google Sheets on boot, falling back to local/default:', err.message);
+    }
+  }
+
+  if (fs.existsSync(DB_FILE)) {
+    memoryDB = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  } else {
+    memoryDB = JSON.parse(JSON.stringify(DEFAULT_DB));
+    if (ENV_WEBHOOK) memoryDB.googleSheetWebhook = ENV_WEBHOOK;
+    fs.writeFileSync(DB_FILE, JSON.stringify(memoryDB, null, 2), 'utf8');
   }
 }
 
+function readDB() {
+  if (!memoryDB) {
+    memoryDB = fs.existsSync(DB_FILE)
+      ? JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))
+      : JSON.parse(JSON.stringify(DEFAULT_DB));
+  }
+  return memoryDB;
+}
+
 function writeDB(data) {
+  if (ENV_WEBHOOK && !data.googleSheetWebhook) {
+    data.googleSheetWebhook = ENV_WEBHOOK;
+  }
+  memoryDB = data;
   fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
-  if (data.googleSheetWebhook && data.googleSheetWebhook.startsWith('https://')) {
-    fetch(data.googleSheetWebhook, {
+
+  const targetWebhook = ENV_WEBHOOK || data.googleSheetWebhook;
+  if (targetWebhook && targetWebhook.startsWith('https://')) {
+    fetch(targetWebhook, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'syncAll', payload: data })
@@ -171,7 +209,7 @@ function filterStateForUser(db, user) {
     return {
       currentUser: user,
       nextDcdsId: nextId,
-      googleSheetWebhook: db.googleSheetWebhook || '',
+      googleSheetWebhook: ENV_WEBHOOK || db.googleSheetWebhook || '',
       users: db.users,
       spreadsheets: db.spreadsheets
     };
@@ -446,6 +484,8 @@ app.post('/api/webhook', (req, res) => {
   res.json(filterStateForUser(db, actor));
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`DCDS RBAC Spreadsheet Server running at http://0.0.0.0:${PORT}`);
+initDB().then(() => {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`DCDS RBAC Spreadsheet Server running at http://0.0.0.0:${PORT}`);
+  });
 });

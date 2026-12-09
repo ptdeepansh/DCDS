@@ -12,11 +12,15 @@ table,
 th,
 td {
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif !important;
+  box-sizing: border-box;
 }
 
+html,
 body {
   background-color: #FAF9F6;
   color: #16123B;
+  max-width: 100vw;
+  overflow-x: hidden;
 }
 
 /* Royal Background Mesh */

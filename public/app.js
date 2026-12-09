@@ -69,7 +69,7 @@ function showToast(message, type = 'success') {
   const dot = type === 'error' ? 'bg-red-400' : 'bg-gold-400';
 
   toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-2xl border shadow-xl text-xs font-semibold animate-fade-up ${styles}`;
-  toast.innerHTML = `<span class="w-2 h-2 rounded-full ${dot}"></span><span>${message}</span>`;
+  toast.innerHTML = `<span class="w-2 h-2 rounded-full ${dot} shrink-0"></span><span>${message}</span>`;
   container.appendChild(toast);
 
   setTimeout(() => {
@@ -224,8 +224,12 @@ function renderApp() {
   const isSuperAdmin = user.role === 'super_admin';
   const isAdminOrSuper = user.role === 'admin' || isSuperAdmin;
 
+  // Populate both Desktop and Mobile user display badges
+  const subLabel = `${user.id}${user.email ? ' • ' + user.email : ''}`;
   document.getElementById('userNameDisplay').textContent = user.name;
-  document.getElementById('userIdDisplay').textContent = `${user.id}${user.email ? ' • ' + user.email : ''}`;
+  document.getElementById('userIdDisplay').textContent = subLabel;
+  document.getElementById('userNameDisplayMobile').textContent = user.name;
+  document.getElementById('userIdDisplayMobile').textContent = user.id;
   document.getElementById('roleBadge').textContent = user.role.replace('_', ' ').toUpperCase();
 
   document.getElementById('btnNewSpreadsheet').classList.toggle('hidden', !isSuperAdmin);
@@ -344,7 +348,7 @@ function renderActiveSpreadsheet() {
 
   document.getElementById('sheetTabs').innerHTML = ss.sheets.map(sh => `
     <button onclick="if(!isBusy){ activeSheetName='${sh.name}'; renderActiveSpreadsheet(); }"
-      class="px-4 py-1.5 rounded-xl text-xs font-bold transition ${
+      class="px-4 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
         sh.name === activeSheetName
           ? 'bg-royal-900 text-gold-400 border border-gold-500/40 shadow-xs'
           : 'bg-white text-royal-800 border border-slate-200 hover:bg-royal-50'
@@ -367,7 +371,7 @@ function renderActiveSpreadsheet() {
       <div>
         <label class="block text-[11px] font-bold text-royal-800 mb-1">${col}</label>
         <input type="text" data-col-idx="${idx}" required placeholder="Enter ${col}"
-          class="w-full px-3 py-1.5 bg-ivory border border-slate-300 rounded-xl text-xs focus:border-royal-700 focus:ring-2 focus:ring-gold-500/30 outline-none" />
+          class="w-full px-3 py-2 sm:py-1.5 bg-ivory border border-slate-300 rounded-xl text-xs focus:border-royal-700 focus:ring-2 focus:ring-gold-500/30 outline-none" />
       </div>
     `).join('');
   } else {
@@ -631,7 +635,6 @@ async function createSpreadsheet() {
     return showToast('Please enter at least one column name.', 'error');
   }
 
-  // Close & reset modal immediately before showing progress bar
   document.getElementById('newSsName').value = '';
   document.getElementById('newSsDesc').value = '';
   document.getElementById('newSsExtraCols').value = '';
@@ -812,7 +815,6 @@ function openGrantModal() {
     </label>
   `).join('');
 
-  // Ensure text inputs start completely empty on open
   document.getElementById('grantName').value = '';
   document.getElementById('grantEmail').value = '';
   document.getElementById('grantPassword').value = 'dcds@2026';
@@ -859,7 +861,6 @@ async function submitGrantAccess() {
     }
   };
 
-  // Close the Grant Access modal AND reset/empty all fields immediately before showing progress bar
   closeModal('modalGrantAccess');
   resetGrantModalFields();
 

@@ -3,144 +3,298 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DCDS — Role-Based Spreadsheet Database</title>
+  <title>DCDS — Royal Role-Based Spreadsheet Database</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
-    .cell-input:focus { outline: 2px solid #2563eb; background: #eff6ff; }
-  </style>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            royal: {
+              950: '#0D0A26',
+              900: '#16123B',
+              800: '#211B54',
+              700: '#312978',
+              600: '#4338CA',
+              50: '#F4F3FF'
+            },
+            gold: {
+              600: '#B48A1E',
+              500: '#D4AF37',
+              400: '#E6C65C',
+              100: '#FBF5DF'
+            },
+            ivory: '#FAF9F6'
+          },
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            display: ['Cinzel', 'serif']
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="styles.css" />
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen">
+<body class="min-h-screen flex flex-col selection:bg-gold-500 selection:text-royal-950">
 
-  <!-- LOGIN SCREEN (No exposed demo credentials) -->
-  <div id="loginScreen" class="min-h-screen flex items-center justify-center p-4">
-    <div class="bg-white border border-slate-200 rounded-2xl shadow-lg max-w-md w-full p-8">
-      <div class="flex items-center gap-3 mb-6">
-        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-lg">DC</div>
-        <div>
-          <h1 class="text-xl font-bold text-slate-900">DCDS Data Portal</h1>
-          <p class="text-xs text-slate-500">Role-Based Spreadsheet Database System</p>
+  <!-- 1. INITIAL RENDER / SERVER BOOT SCREEN -->
+  <div id="renderBootScreen" class="fixed inset-0 z-50 royal-hero-bg flex flex-col items-center justify-between p-6 text-white transition-opacity duration-500">
+    <div class="w-full max-w-md flex justify-between items-center text-[11px] tracking-widest uppercase text-indigo-300/70">
+      <span>DCDS Core Engine</span>
+      <span class="flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-gold-500 animate-ping"></span>
+        <span>Initializing</span>
+      </span>
+    </div>
+
+    <div class="flex flex-col items-center text-center max-w-sm space-y-6">
+      <div class="relative flex items-center justify-center">
+        <div class="absolute w-24 h-24 rounded-3xl border border-gold-500/40 animate-pulse-ring"></div>
+        <div class="w-20 h-20 rounded-2xl bg-gradient-to-br from-royal-800 to-royal-950 border border-gold-500/60 shadow-2xl flex items-center justify-center animate-float">
+          <span class="font-display text-2xl font-bold tracking-wider text-gold-400">DC</span>
         </div>
       </div>
 
-      <form id="loginForm" class="space-y-4">
-        <div>
-          <label class="block text-xs font-semibold uppercase text-slate-600 mb-1">DCDS User ID or Gmail</label>
-          <input id="loginIdentifier" type="text" required autocomplete="username" placeholder="Enter your DCDS ID or Gmail"
-            class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold uppercase text-slate-600 mb-1">Password</label>
-          <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••"
-            class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
-        </div>
-        <p id="loginError" class="text-xs text-red-600 hidden"></p>
-        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-lg text-sm transition">
-          Sign In to Workspace
-        </button>
-      </form>
+      <div class="space-y-1.5">
+        <h1 class="font-display text-2xl font-bold tracking-wide text-white">DCDS Data Portal</h1>
+        <p id="bootStatusText" class="text-xs text-indigo-200/80">Waking server &amp; verifying encrypted workspace...</p>
+      </div>
+
+      <div class="w-64 h-1.5 bg-royal-800/90 rounded-full overflow-hidden border border-white/10">
+        <div class="w-2/5 h-full bg-gradient-to-r from-gold-600 via-gold-400 to-gold-600 rounded-full animate-shimmer"></div>
+      </div>
+
+      <p id="bootSlowHint" class="hidden text-[11px] text-gold-400/90 bg-white/5 border border-gold-500/20 px-3.5 py-2 rounded-lg">
+        Cloud instance is waking up from sleep mode — this usually takes 15–30 seconds.
+      </p>
+    </div>
+
+    <div class="text-center text-xs text-indigo-300/75">
+      Developed and managed by
+      <a href="https://digitalcielo.com" target="_blank" rel="noopener noreferrer" class="text-gold-400 hover:text-gold-500 font-semibold underline decoration-gold-500/40 underline-offset-4 transition">
+        Digital Cielo
+      </a>
     </div>
   </div>
 
-  <!-- MAIN APPLICATION -->
-  <div id="appScreen" class="hidden min-h-screen flex flex-col">
-    <!-- Top Navbar -->
-    <header class="bg-white border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-blue-600 text-white font-bold flex items-center justify-center">DC</div>
+  <!-- 2. ACTION LOADING OVERLAY WITH PROGRESS BAR -->
+  <div id="actionLoader" class="fixed inset-0 z-50 bg-royal-950/65 backdrop-blur-xs hidden items-center justify-center p-4">
+    <div class="bg-royal-900 border border-gold-500/40 text-white px-6 py-5 rounded-2xl shadow-2xl w-full max-w-sm space-y-3.5 animate-modal">
+      <div class="flex items-center gap-3.5">
+        <div class="w-6 h-6 border-2 border-gold-400 border-t-transparent rounded-full animate-spin shrink-0"></div>
         <div>
-          <span class="font-bold text-slate-900">DCDS Spreadsheet DB</span>
-          <span id="roleBadge" class="ml-2 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-800"></span>
+          <div id="actionLoaderTitle" class="text-xs font-bold tracking-wide text-gold-400 uppercase">Processing</div>
+          <div id="actionLoaderSub" class="text-xs text-indigo-200">Please wait — syncing with master spreadsheet...</div>
+        </div>
+      </div>
+      <!-- Animated Gold Progress Bar -->
+      <div class="w-full h-1.5 bg-royal-800 rounded-full overflow-hidden border border-white/10">
+        <div id="actionProgressBar" class="h-full bg-gradient-to-r from-gold-600 via-gold-400 to-gold-600 rounded-full transition-all duration-300" style="width: 15%"></div>
+      </div>
+      <div class="flex justify-between text-[10px] text-indigo-300/80">
+        <span>Actions locked until complete</span>
+        <span id="actionProgressPct">15%</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. TOAST NOTIFICATION BANNER -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- 4. ROYAL LOGIN SCREEN -->
+  <div id="loginScreen" class="hidden min-h-screen flex-col justify-between royal-hero-bg text-white">
+    <div class="flex-1 flex items-center justify-center p-4">
+      <div class="w-full max-w-md animate-fade-up">
+        <div class="bg-white/95 backdrop-blur-md text-royal-950 border border-gold-500/40 rounded-3xl shadow-2xl overflow-hidden">
+          <div class="h-1.5 w-full bg-gradient-to-r from-royal-800 via-gold-500 to-royal-800"></div>
+
+          <div class="p-8 sm:p-9">
+            <div class="flex items-center gap-3.5 mb-7">
+              <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-royal-900 to-royal-700 border border-gold-500/60 text-gold-400 font-display font-bold flex items-center justify-center text-xl shadow-md">
+                DC
+              </div>
+              <div>
+                <h1 class="font-display text-xl font-bold text-royal-900 tracking-wide">DCDS Data Portal</h1>
+                <p class="text-xs text-slate-500 font-medium">Sovereign Role-Based Spreadsheet Vault</p>
+              </div>
+            </div>
+
+            <form id="loginForm" class="space-y-4">
+              <div>
+                <label class="block text-[11px] font-bold uppercase tracking-wider text-royal-800 mb-1.5">
+                  DCDS User ID or Gmail
+                </label>
+                <input id="loginIdentifier" type="text" required autocomplete="username" placeholder="Enter your DCDS ID or Gmail"
+                  class="w-full px-4 py-3 bg-ivory border border-slate-300 rounded-xl text-sm text-royal-950 focus:border-royal-700 focus:ring-2 focus:ring-gold-500/40 outline-none transition" />
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-bold uppercase tracking-wider text-royal-800 mb-1.5">
+                  Password
+                </label>
+                <div class="relative">
+                  <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••"
+                    class="w-full px-4 py-3 pr-16 bg-ivory border border-slate-300 rounded-xl text-sm text-royal-950 focus:border-royal-700 focus:ring-2 focus:ring-gold-500/40 outline-none transition" />
+                  <button type="button" onclick="toggleLoginPassword()" id="togglePassBtn"
+                    class="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-royal-700 hover:text-gold-600 px-1.5 py-1">
+                    SHOW
+                  </button>
+                </div>
+              </div>
+
+              <div id="loginError" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium"></div>
+
+              <button type="submit"
+                class="w-full mt-2 bg-gradient-to-r from-royal-900 via-royal-800 to-royal-900 hover:from-royal-800 hover:to-royal-700 text-gold-400 border border-gold-500/40 font-bold py-3 rounded-xl text-sm tracking-wide shadow-lg hover:shadow-xl transition-all duration-200 active:scale-[0.99]">
+                Sign In to Workspace
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="py-4 px-6 text-center text-xs text-indigo-200/75 border-t border-white/10">
+      Developed and managed by
+      <a href="https://digitalcielo.com" target="_blank" rel="noopener noreferrer"
+        class="text-gold-400 hover:text-gold-500 font-semibold underline decoration-gold-500/40 underline-offset-4 transition">
+        Digital Cielo
+      </a>
+    </footer>
+  </div>
+
+  <!-- 5. MAIN WORKSPACE APPLICATION -->
+  <div id="appScreen" class="hidden min-h-screen flex-col">
+    <header class="bg-royal-900 text-white border-b border-gold-500/30 px-5 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-4 shadow-md sticky top-0 z-30">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-royal-800 to-royal-950 border border-gold-500/70 text-gold-400 font-display font-bold flex items-center justify-center text-base shadow">
+          DC
+        </div>
+        <div>
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <span class="font-display font-bold tracking-wide text-white text-base">DCDS Spreadsheet DB</span>
+            <span id="roleBadge" class="px-2.5 py-0.5 text-[11px] font-bold tracking-wider rounded-full bg-gold-500/20 text-gold-400 border border-gold-500/40"></span>
+          </div>
+          <p class="text-[11px] text-indigo-300/80 hidden sm:block">Enterprise Role-Based Data Governance</p>
         </div>
       </div>
 
-      <div class="flex items-center gap-2 flex-wrap">
-        <button id="btnNewSpreadsheet" onclick="openModal('modalNewSpreadsheet')" class="hidden px-3 py-1.5 bg-blue-600 text-white text-xs font-semibold rounded-lg hover:bg-blue-700">
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <button id="btnNewSpreadsheet" onclick="openModal('modalNewSpreadsheet')"
+          class="hidden px-3.5 py-2 bg-gold-500 hover:bg-gold-400 text-royal-950 text-xs font-bold rounded-xl shadow-sm transition-all active:scale-95">
           + New Spreadsheet
         </button>
-        <button id="btnGrantAccess" onclick="openGrantModal()" class="hidden px-3 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg hover:bg-emerald-700">
+        <button id="btnGrantAccess" onclick="openGrantModal()"
+          class="hidden px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-sm transition-all active:scale-95">
           + Grant Access / ID Gen
         </button>
-        <button id="btnSyncNow" onclick="syncWithGoogleSheet('push')" class="hidden px-3 py-1.5 bg-indigo-600 text-white text-xs font-semibold rounded-lg hover:bg-indigo-700">
-          Sync to Sheet
+        <button id="btnSyncNow" onclick="syncWithGoogleSheet('push')"
+          class="hidden px-3.5 py-2 bg-royal-700 hover:bg-royal-600 text-white border border-indigo-400/30 text-xs font-semibold rounded-xl transition-all active:scale-95 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span>Sync to Sheet</span>
         </button>
-        <button id="btnGoogleSync" onclick="openModal('modalGoogleSync')" class="hidden px-3 py-1.5 bg-slate-800 text-white text-xs font-semibold rounded-lg hover:bg-slate-900">
+        <button id="btnGoogleSync" onclick="openModal('modalGoogleSync')"
+          class="hidden px-3.5 py-2 bg-royal-800 hover:bg-royal-700 text-gold-400 border border-gold-500/30 text-xs font-semibold rounded-xl transition-all">
           Sheet Config
         </button>
-        <div class="pl-3 border-l border-slate-200 flex items-center gap-3">
+
+        <div class="pl-3 ml-1 border-l border-white/15 flex items-center gap-3">
           <div class="text-right">
-            <div id="userNameDisplay" class="text-xs font-bold text-slate-800"></div>
-            <div id="userIdDisplay" class="text-[11px] text-slate-500"></div>
+            <div id="userNameDisplay" class="text-xs font-bold text-white"></div>
+            <div id="userIdDisplay" class="text-[11px] text-gold-400/90 font-mono"></div>
           </div>
-          <button onclick="logout()" class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:bg-slate-100">
+          <button onclick="logout()"
+            class="px-3 py-1.5 bg-white/10 hover:bg-red-600/90 text-white border border-white/15 rounded-xl text-xs font-semibold transition">
             Logout
           </button>
         </div>
       </div>
     </header>
 
-    <!-- Workspace Layout -->
     <div class="flex-1 flex flex-col md:flex-row">
-      <!-- Sidebar: Spreadsheets in DB & Admin/Super Admin User Management -->
-      <aside class="w-full md:w-80 bg-white border-r border-slate-200 p-4 flex flex-col justify-between">
-        <div>
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Database Spreadsheets</h2>
-          <div id="spreadsheetList" class="space-y-1.5"></div>
-        </div>
-
-        <!-- Visible ONLY to Admin & Super Admin -->
-        <div id="usersDirectoryPanel" class="mt-8 pt-4 border-t border-slate-200 hidden">
-          <div class="flex items-center justify-between mb-2">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Users & Access Control</h3>
-            <span class="text-[10px] text-slate-400">Admin Only</span>
+      <aside class="w-full md:w-80 bg-white border-r border-slate-200/90 p-5 flex flex-col justify-between shrink-0">
+        <div class="space-y-6">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-[11px] font-bold uppercase tracking-widest text-royal-800">Database Spreadsheets</h2>
+              <span id="ssCountBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-royal-50 text-royal-700">0</span>
+            </div>
+            <div id="spreadsheetList" class="space-y-1.5"></div>
           </div>
-          <div id="userListContainer" class="space-y-2.5 max-h-80 overflow-y-auto text-xs"></div>
+
+          <div id="usersDirectoryPanel" class="pt-5 border-t border-slate-200 hidden animate-fade-up">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-[11px] font-bold uppercase tracking-widest text-royal-800">Users &amp; Access Control</h3>
+              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-gold-100 text-gold-600 border border-gold-500/30">Admin Only</span>
+            </div>
+            <div id="userListContainer" class="space-y-2.5 max-h-96 overflow-y-auto pr-1 text-xs"></div>
+          </div>
         </div>
       </aside>
 
-      <!-- Main Spreadsheet Grid Area -->
-      <main class="flex-1 p-6 overflow-x-auto">
-        <div id="emptyState" class="hidden text-center py-20 text-slate-500 space-y-3">
-          <p class="text-sm font-medium">No spreadsheets found in the database yet.</p>
-          <p id="emptyStateHint" class="text-xs text-slate-400"></p>
+      <main class="flex-1 p-5 sm:p-7 overflow-x-auto">
+        <div id="emptyState" class="hidden max-w-lg mx-auto my-16 bg-white border border-gold-500/30 rounded-3xl p-10 text-center shadow-sm animate-fade-up space-y-3">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-royal-50 border border-royal-700/15 text-royal-800 font-display text-xl font-bold flex items-center justify-center">
+            DC
+          </div>
+          <h3 class="font-display text-lg font-bold text-royal-900">No Spreadsheets in Database</h3>
+          <p id="emptyStateHint" class="text-xs text-slate-500 leading-relaxed"></p>
         </div>
 
-        <div id="activeSpreadsheetView" class="hidden space-y-4">
-          <div class="flex flex-wrap items-start justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200">
-            <div>
-              <h2 id="ssTitle" class="text-lg font-bold text-slate-900"></h2>
+        <div id="activeSpreadsheetView" class="hidden space-y-5 animate-fade-up">
+          <div class="flex flex-wrap items-start justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <h2 id="ssTitle" class="font-display text-xl font-bold text-royal-900"></h2>
+                <span id="rowCountBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600"></span>
+              </div>
               <p id="ssDesc" class="text-xs text-slate-500"></p>
-              <p id="scopeBanner" class="mt-1.5 text-xs font-medium text-blue-700"></p>
+              <div class="pt-1">
+                <span id="scopeBanner" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-royal-50 border border-royal-700/15 text-xs font-semibold text-royal-800"></span>
+              </div>
             </div>
-            <div id="superAdminStructureControls" class="hidden flex items-center gap-2">
-              <button onclick="promptAddColumn()" class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:bg-slate-50">
+
+            <div id="superAdminStructureControls" class="hidden flex items-center gap-2 flex-wrap">
+              <button onclick="promptAddColumn()"
+                class="px-3.5 py-2 bg-royal-50 hover:bg-royal-100 text-royal-900 border border-royal-700/20 rounded-xl text-xs font-bold transition">
                 + Add Column
               </button>
-              <button onclick="promptAddSheet()" class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:bg-slate-50">
+              <button onclick="promptAddSheet()"
+                class="px-3.5 py-2 bg-royal-50 hover:bg-royal-100 text-royal-900 border border-royal-700/20 rounded-xl text-xs font-bold transition">
                 + Add Sheet Tab
               </button>
-              <button onclick="deleteCurrentSpreadsheet()" class="px-3 py-1.5 bg-red-50 text-red-600 border border-red-200 rounded-lg text-xs font-semibold hover:bg-red-100">
+              <button onclick="deleteCurrentSpreadsheet()"
+                class="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl text-xs font-bold transition">
                 Delete Spreadsheet
               </button>
             </div>
           </div>
 
-          <!-- Sheet Tabs -->
-          <div class="flex items-center gap-2 border-b border-slate-200 pb-2" id="sheetTabs"></div>
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2.5">
+            <div class="flex items-center gap-2 flex-wrap" id="sheetTabs"></div>
+            <div class="relative w-full sm:w-64">
+              <input id="gridSearchInput" type="text" oninput="renderActiveSpreadsheet()" placeholder="Filter rows in sheet..."
+                class="w-full pl-3.5 pr-8 py-1.5 bg-white border border-slate-300 rounded-xl text-xs focus:border-royal-700 focus:ring-2 focus:ring-gold-500/30 outline-none" />
+              <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">⌕</span>
+            </div>
+          </div>
 
-          <!-- Add New Row Bar (Editor, Admin, Super Admin) -->
-          <form id="appendRowForm" class="hidden bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-end gap-3">
+          <form id="appendRowForm" class="hidden bg-white p-4 rounded-2xl border border-gold-500/30 shadow-xs flex flex-wrap items-end gap-3">
             <div id="appendInputsContainer" class="flex-1 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"></div>
-            <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg">
+            <button type="submit"
+              class="px-5 py-2 bg-royal-900 hover:bg-royal-800 text-gold-400 border border-gold-500/40 text-xs font-bold rounded-xl shadow-xs transition active:scale-95">
               + Append Row
             </button>
           </form>
 
-          <!-- Data Table -->
-          <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+          <div class="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-sm">
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse text-sm">
-                <thead id="gridHead" class="bg-slate-100 border-b border-slate-200 text-xs uppercase text-slate-600"></thead>
+                <thead id="gridHead" class="bg-royal-900 text-white text-xs uppercase tracking-wider"></thead>
                 <tbody id="gridBody" class="divide-y divide-slate-200"></tbody>
               </table>
             </div>
@@ -148,69 +302,86 @@
         </div>
       </main>
     </div>
+
+    <footer class="bg-white border-t border-slate-200 px-6 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+      <span>DCDS — Role-Based Spreadsheet Database System</span>
+      <span>
+        Developed and managed by
+        <a href="https://digitalcielo.com" target="_blank" rel="noopener noreferrer"
+          class="text-royal-800 hover:text-gold-600 font-bold underline decoration-gold-500 underline-offset-4 transition">
+          Digital Cielo
+        </a>
+      </span>
+    </footer>
   </div>
 
-  <!-- MODAL: CREATE NEW SPREADSHEET (Super Admin) -->
-  <div id="modalNewSpreadsheet" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
-    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
-      <h3 class="text-lg font-bold">Create New Spreadsheet</h3>
-      <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Spreadsheet Name *</label>
-        <input id="newSsName" type="text" placeholder="e.g. Q4 Customer Contacts" class="w-full px-3 py-2 border rounded-lg text-sm" />
+  <!-- MODAL: CREATE NEW SPREADSHEET -->
+  <div id="modalNewSpreadsheet" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
+    <div class="bg-white border border-gold-500/40 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-modal">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-display text-lg font-bold text-royal-900">Create New Spreadsheet</h3>
+        <button onclick="closeModal('modalNewSpreadsheet')" class="text-slate-400 hover:text-royal-900 text-lg font-bold">×</button>
       </div>
       <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Description / Purpose</label>
-        <input id="newSsDesc" type="text" placeholder="Optional notes about this database" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        <label class="block text-xs font-bold text-royal-900 mb-1">Spreadsheet Name *</label>
+        <input id="newSsName" type="text" placeholder="e.g. Q4 Customer Contacts" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
       </div>
       <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Column Setup *</label>
-        <select id="newSsColumnMode" onchange="toggleNewSsColumns()" class="w-full px-3 py-2 border rounded-lg text-sm">
+        <label class="block text-xs font-bold text-royal-900 mb-1">Description / Purpose</label>
+        <input id="newSsDesc" type="text" placeholder="Optional notes about this database" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-royal-900 mb-1">Column Setup *</label>
+        <select id="newSsColumnMode" onchange="toggleNewSsColumns()" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none">
           <option value="default">Default (Name, Phone Number)</option>
           <option value="default_more">Default + More (Name, Phone Number + Extra Fields)</option>
           <option value="fresh">Fresh (Start empty with your own custom columns only)</option>
         </select>
       </div>
       <div id="newSsCustomColsWrap" class="hidden">
-        <label id="newSsCustomColsLabel" class="block text-xs font-semibold text-slate-600 mb-1">Extra Columns (Comma-separated)</label>
-        <input id="newSsExtraCols" type="text" placeholder="e.g. Area, Availability" class="w-full px-3 py-2 border rounded-lg text-sm" />
+        <label id="newSsCustomColsLabel" class="block text-xs font-bold text-royal-900 mb-1">Extra Columns (Comma-separated)</label>
+        <input id="newSsExtraCols" type="text" placeholder="e.g. Area, Availability" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
       </div>
       <div class="flex justify-end gap-2 pt-2">
-        <button onclick="closeModal('modalNewSpreadsheet')" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
-        <button onclick="createSpreadsheet()" class="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">Create Spreadsheet</button>
+        <button onclick="closeModal('modalNewSpreadsheet')" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-xl hover:bg-slate-50">Cancel</button>
+        <button onclick="createSpreadsheet()" class="px-4 py-2 text-xs font-bold bg-royal-900 text-gold-400 border border-gold-500/40 rounded-xl hover:bg-royal-800">Create Spreadsheet</button>
       </div>
     </div>
   </div>
 
   <!-- MODAL: GRANT ACCESS & AUTO-ID GENERATOR -->
-  <div id="modalGrantAccess" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
-    <div class="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-      <h3 class="text-lg font-bold">Grant Access / Generate DCDS User ID</h3>
+  <div id="modalGrantAccess" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
+    <div class="bg-white border border-gold-500/40 rounded-3xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl animate-modal">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-display text-lg font-bold text-royal-900">Grant Access / Generate DCDS ID</h3>
+        <button onclick="closeModal('modalGrantAccess')" class="text-slate-400 hover:text-royal-900 text-lg font-bold">×</button>
+      </div>
 
       <div class="grid grid-cols-2 gap-3">
         <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Auto User ID (Locked +1)</label>
-          <input id="grantUserId" type="text" readonly class="w-full px-3 py-2 border bg-slate-100 font-mono font-bold text-blue-700 rounded-lg text-sm cursor-not-allowed" />
+          <label class="block text-xs font-bold text-royal-900 mb-1">Auto User ID (Locked +1)</label>
+          <input id="grantUserId" type="text" readonly class="w-full px-3.5 py-2 border border-gold-500/40 bg-royal-50 font-mono font-bold text-royal-900 rounded-xl text-sm cursor-not-allowed" />
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Assign Password *</label>
-          <input id="grantPassword" type="text" value="dcds@2026" class="w-full px-3 py-2 border rounded-lg text-sm" />
+          <label class="block text-xs font-bold text-royal-900 mb-1">Assign Password *</label>
+          <input id="grantPassword" type="text" value="dcds@2026" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
         </div>
       </div>
 
       <div class="grid grid-cols-2 gap-3">
         <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">User Full Name</label>
-          <input id="grantName" type="text" placeholder="e.g. Rahul Singh" class="w-full px-3 py-2 border rounded-lg text-sm" />
+          <label class="block text-xs font-bold text-royal-900 mb-1">User Full Name</label>
+          <input id="grantName" type="text" placeholder="e.g. Rahul Singh" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Gmail Address (Optional)</label>
-          <input id="grantEmail" type="email" placeholder="user@gmail.com" class="w-full px-3 py-2 border rounded-lg text-sm" />
+          <label class="block text-xs font-bold text-royal-900 mb-1">Gmail Address (Optional)</label>
+          <input id="grantEmail" type="email" placeholder="user@gmail.com" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
         </div>
       </div>
 
       <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Role *</label>
-        <select id="grantRole" onchange="toggleScopeFields()" class="w-full px-3 py-2 border rounded-lg text-sm">
+        <label class="block text-xs font-bold text-royal-900 mb-1">Role *</label>
+        <select id="grantRole" onchange="toggleScopeFields()" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none">
           <option value="viewer">Viewer (Read-Only assigned range/sheet)</option>
           <option value="editor">Editor (Read, Append, Share — No Delete)</option>
           <option id="optAdminRole" value="admin">Admin (Assigned Spreadsheets Only + Delete Rows)</option>
@@ -218,656 +389,62 @@
       </div>
 
       <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Select Spreadsheet(s) to Grant Access *</label>
-        <div id="grantSsCheckboxes" class="space-y-1 max-h-32 overflow-y-auto border rounded-lg p-2.5 text-xs"></div>
+        <label class="block text-xs font-bold text-royal-900 mb-1">Select Spreadsheet(s) to Grant Access *</label>
+        <div id="grantSsCheckboxes" class="space-y-1.5 max-h-32 overflow-y-auto border border-slate-200 rounded-xl p-3 text-xs bg-ivory"></div>
       </div>
 
-      <div id="scopeGranularityBox" class="space-y-3 border-t pt-3">
+      <div id="scopeGranularityBox" class="space-y-3 border-t border-slate-100 pt-3">
         <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Access Granularity</label>
-          <select id="grantScopeType" onchange="toggleRangeInput()" class="w-full px-3 py-2 border rounded-lg text-sm">
+          <label class="block text-xs font-bold text-royal-900 mb-1">Access Granularity</label>
+          <select id="grantScopeType" onchange="toggleRangeInput()" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none">
             <option value="spreadsheet">Whole Spreadsheet</option>
             <option value="sheet">Specific Sheet Tab Only</option>
             <option value="range">Specific Cell Range (e.g. A1:B5)</option>
           </select>
         </div>
         <div id="grantSheetNameWrap" class="hidden">
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Sheet Tab Name</label>
-          <input id="grantSheetName" type="text" value="Sheet1" class="w-full px-3 py-2 border rounded-lg text-sm" />
+          <label class="block text-xs font-bold text-royal-900 mb-1">Sheet Tab Name</label>
+          <input id="grantSheetName" type="text" value="Sheet1" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm" />
         </div>
         <div id="grantCellRangeWrap" class="hidden">
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Cell Range (e.g. A1:B4)</label>
-          <input id="grantCellRange" type="text" placeholder="A1:B4" class="w-full px-3 py-2 border rounded-lg text-sm uppercase" />
+          <label class="block text-xs font-bold text-royal-900 mb-1">Cell Range (e.g. A1:B4)</label>
+          <input id="grantCellRange" type="text" placeholder="A1:B4" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm uppercase" />
         </div>
       </div>
 
-      <div id="createdCredsBox" class="hidden p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900 space-y-1"></div>
+      <div id="createdCredsBox" class="hidden p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-950 space-y-1"></div>
 
       <div class="flex justify-end gap-2 pt-2">
-        <button onclick="closeModal('modalGrantAccess')" class="px-4 py-2 text-xs font-semibold border rounded-lg">Close</button>
-        <button onclick="submitGrantAccess()" class="px-4 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg">Create User & Grant Access</button>
+        <button onclick="closeModal('modalGrantAccess')" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-xl hover:bg-slate-50">Close</button>
+        <button onclick="submitGrantAccess()" class="px-4 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl">Create User &amp; Grant Access</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL: GOOGLE SHEETS SYNC (Super Admin) -->
-  <div id="modalGoogleSync" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
-    <div class="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4">
-      <h3 class="text-lg font-bold">Google Sheets Master Database Sync</h3>
-      <p class="text-xs text-slate-600">
+  <!-- MODAL: GOOGLE SHEETS SYNC -->
+  <div id="modalGoogleSync" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
+    <div class="bg-white border border-gold-500/40 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-modal">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-display text-lg font-bold text-royal-900">Google Sheets Master Database Sync</h3>
+        <button onclick="closeModal('modalGoogleSync')" class="text-slate-400 hover:text-royal-900 text-lg font-bold">×</button>
+      </div>
+      <p class="text-xs text-slate-600 leading-relaxed">
         Connect your <strong>DCDS Master Database</strong> Google Apps Script Web App URL below. Every row, column, and user credential syncs automatically, or you can manually Push/Pull anytime:
       </p>
-      <input id="webhookInput" type="url" placeholder="https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec" class="w-full px-3 py-2 border rounded-lg text-xs" />
+      <input id="webhookInput" type="url" placeholder="https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs focus:border-royal-700 outline-none" />
       <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
         <div class="flex gap-2">
-          <button onclick="syncWithGoogleSheet('push')" class="px-3 py-2 text-xs font-semibold bg-indigo-600 text-white rounded-lg">Push to Sheet</button>
-          <button onclick="syncWithGoogleSheet('pull')" class="px-3 py-2 text-xs font-semibold bg-amber-600 text-white rounded-lg">Pull from Sheet</button>
+          <button onclick="syncWithGoogleSheet('push')" class="px-3.5 py-2 text-xs font-bold bg-royal-700 hover:bg-royal-600 text-white rounded-xl">Push to Sheet</button>
+          <button onclick="syncWithGoogleSheet('pull')" class="px-3.5 py-2 text-xs font-bold bg-gold-500 hover:bg-gold-400 text-royal-950 rounded-xl">Pull from Sheet</button>
         </div>
         <div class="flex gap-2">
-          <button onclick="closeModal('modalGoogleSync')" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
-          <button onclick="saveWebhook()" class="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg">Save URL</button>
+          <button onclick="closeModal('modalGoogleSync')" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-xl">Cancel</button>
+          <button onclick="saveWebhook()" class="px-4 py-2 text-xs font-bold bg-royal-900 text-gold-400 border border-gold-500/40 rounded-xl">Save URL</button>
         </div>
       </div>
     </div>
   </div>
 
-  <script>
-    let appState = null;
-    let activeSsId = null;
-    let activeSheetName = null;
-
-    document.getElementById('loginForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const identifier = document.getElementById('loginIdentifier').value;
-      const password = document.getElementById('loginPassword').value;
-      const errEl = document.getElementById('loginError');
-      errEl.classList.add('hidden');
-
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, password })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        errEl.textContent = data.error || 'Login failed';
-        errEl.classList.remove('hidden');
-        return;
-      }
-      appState = data;
-      localStorage.setItem('dcds_user_id', data.currentUser.id);
-      renderApp();
-    });
-
-    async function refreshState() {
-      const uid = localStorage.getItem('dcds_user_id');
-      if (!uid) return;
-      const res = await fetch(`/api/state/${uid}`);
-      if (res.ok) {
-        appState = await res.json();
-        renderApp();
-      } else {
-        logout();
-      }
-    }
-
-    function logout() {
-      localStorage.removeItem('dcds_user_id');
-      appState = null;
-      document.getElementById('loginIdentifier').value = '';
-      document.getElementById('loginPassword').value = '';
-      document.getElementById('appScreen').classList.add('hidden');
-      document.getElementById('loginScreen').classList.remove('hidden');
-    }
-
-    function renderApp() {
-      document.getElementById('loginScreen').classList.add('hidden');
-      document.getElementById('appScreen').classList.remove('hidden');
-
-      const user = appState.currentUser;
-      const isSuperAdmin = user.role === 'super_admin';
-      const isAdminOrSuper = user.role === 'admin' || isSuperAdmin;
-
-      document.getElementById('userNameDisplay').textContent = user.name;
-      document.getElementById('userIdDisplay').textContent = `${user.id}${user.email ? ' • ' + user.email : ''}`;
-      document.getElementById('roleBadge').textContent = user.role.replace('_', ' ').toUpperCase();
-
-      document.getElementById('btnNewSpreadsheet').classList.toggle('hidden', !isSuperAdmin);
-      document.getElementById('btnGoogleSync').classList.toggle('hidden', !isSuperAdmin);
-      document.getElementById('btnSyncNow').classList.toggle('hidden', !(isAdminOrSuper && appState.isSynced));
-      document.getElementById('btnGrantAccess').classList.toggle('hidden', !(isSuperAdmin || user.role === 'editor'));
-      document.getElementById('superAdminStructureControls').classList.toggle('hidden', !isSuperAdmin);
-
-      // Users & Access Control sidebar panel: ONLY visible to Admin & Super Admin
-      const usersPanel = document.getElementById('usersDirectoryPanel');
-      if (isAdminOrSuper && appState.users && appState.users.length > 0) {
-        usersPanel.classList.remove('hidden');
-        document.getElementById('userListContainer').innerHTML = appState.users.map(u => {
-          const canManageTarget =
-            isSuperAdmin ||
-            (user.role === 'admin' && u.role !== 'super_admin' && (u.role !== 'admin' || u.id === user.id));
-          const canRevokeTarget =
-            u.role !== 'super_admin' &&
-            u.id !== user.id &&
-            (isSuperAdmin || (user.role === 'admin' && u.role !== 'admin'));
-
-          return `
-            <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
-              <div class="flex items-center justify-between gap-1">
-                <span class="font-bold text-slate-900">${u.id} — ${u.name}</span>
-                <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-slate-200 text-slate-700">${u.role.toUpperCase()}</span>
-              </div>
-              ${u.email ? `<div class="text-[11px] text-slate-500 truncate">${u.email}</div>` : ''}
-              <div class="text-[11px] text-slate-600 font-mono bg-white px-2 py-1 rounded border border-slate-200">
-                Pass: <span class="font-semibold text-slate-800">${u.password || '••••••'}</span>
-              </div>
-              ${canManageTarget ? `
-                <div class="flex items-center gap-1.5 pt-1">
-                  <button onclick="promptChangePassword('${u.id}', '${u.name.replace(/'/g, "\\'")}')"
-                    class="flex-1 px-2 py-1 bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 rounded text-[11px] font-semibold">
-                    Change Pass
-                  </button>
-                  ${canRevokeTarget ? `
-                    <button onclick="revokeUserAccess('${u.id}', '${u.name.replace(/'/g, "\\'")}')"
-                      class="px-2 py-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 rounded text-[11px] font-semibold">
-                      Revoke
-                    </button>
-                  ` : ''}
-                </div>
-              ` : ''}
-            </div>
-          `;
-        }).join('');
-      } else {
-        usersPanel.classList.add('hidden');
-      }
-
-      // Sidebar spreadsheets (only those in DB)
-      const listEl = document.getElementById('spreadsheetList');
-      if (!appState.spreadsheets.length) {
-        listEl.innerHTML = `<p class="text-xs text-slate-400">No spreadsheets in database</p>`;
-        document.getElementById('emptyState').classList.remove('hidden');
-        document.getElementById('emptyStateHint').textContent = isSuperAdmin
-          ? 'Click "+ New Spreadsheet" in the top bar to create your first spreadsheet or pull from your connected Google Sheet.'
-          : 'Ask your Super Admin to create or assign a spreadsheet to your account.';
-        document.getElementById('activeSpreadsheetView').classList.add('hidden');
-        return;
-      }
-
-      document.getElementById('emptyState').classList.add('hidden');
-      document.getElementById('activeSpreadsheetView').classList.remove('hidden');
-
-      if (!activeSsId || !appState.spreadsheets.some(s => s.id === activeSsId)) {
-        activeSsId = appState.spreadsheets[0].id;
-      }
-
-      listEl.innerHTML = appState.spreadsheets.map(ss => `
-        <button onclick="selectSpreadsheet('${ss.id}')"
-          class="w-full text-left px-3 py-2.5 rounded-lg text-xs font-semibold transition ${ss.id === activeSsId ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'hover:bg-slate-100 text-slate-700'}">
-          <div class="truncate">${ss.name}</div>
-          <div class="text-[11px] font-normal text-slate-400 truncate">${ss.sheets.length} sheet(s)</div>
-        </button>
-      `).join('');
-
-      renderActiveSpreadsheet();
-    }
-
-    function selectSpreadsheet(id) {
-      activeSsId = id;
-      activeSheetName = null;
-      renderApp();
-    }
-
-    function renderActiveSpreadsheet() {
-      const user = appState.currentUser;
-      const ss = appState.spreadsheets.find(s => s.id === activeSsId);
-      if (!ss) return;
-
-      document.getElementById('ssTitle').textContent = ss.name;
-      document.getElementById('ssDesc').textContent = ss.description || '';
-
-      let scopeMsg = 'Full Access';
-      if (user.role === 'admin') scopeMsg = 'Admin Access: Assigned Spreadsheets Only • Delete Rows, Change User Passwords & Revoke Access Enabled';
-      if (user.role === 'editor') scopeMsg = `Editor Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • Read, Edit, Append & Share (No Delete)`;
-      if (user.role === 'viewer') scopeMsg = `Viewer Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • Strict Read-Only`;
-      document.getElementById('scopeBanner').textContent = scopeMsg;
-
-      if (!activeSheetName || !ss.sheets.some(sh => sh.name === activeSheetName)) {
-        activeSheetName = ss.sheets[0].name;
-      }
-
-      document.getElementById('sheetTabs').innerHTML = ss.sheets.map(sh => `
-        <button onclick="activeSheetName='${sh.name}'; renderActiveSpreadsheet();"
-          class="px-3.5 py-1.5 rounded-t-lg text-xs font-semibold ${sh.name === activeSheetName ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'}">
-          ${sh.name}
-        </button>
-      `).join('');
-
-      const sheet = ss.sheets.find(sh => sh.name === activeSheetName);
-      const canEdit = user.role !== 'viewer';
-      const canDelete = user.role === 'admin' || user.role === 'super_admin';
-      const isSuperAdmin = user.role === 'super_admin';
-
-      const appendForm = document.getElementById('appendRowForm');
-      if (canEdit) {
-        appendForm.classList.remove('hidden');
-        document.getElementById('appendInputsContainer').innerHTML = sheet.columns.map((col, idx) => `
-          <div>
-            <label class="block text-[11px] font-semibold text-slate-500 mb-1">${col}</label>
-            <input type="text" data-col-idx="${idx}" required placeholder="Enter ${col}" class="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs" />
-          </div>
-        `).join('');
-      } else {
-        appendForm.classList.add('hidden');
-      }
-
-      const colLetter = (i) => String.fromCharCode(65 + i);
-      document.getElementById('gridHead').innerHTML = `
-        <tr>
-          <th class="px-3 py-2.5 w-12 text-center border-r border-slate-200">#</th>
-          ${sheet.columns.map((c, i) => `
-            <th class="px-4 py-2.5 border-r border-slate-200">
-              <div class="flex items-center justify-between gap-2">
-                <span><span class="text-blue-600 font-bold mr-1">${colLetter(i)}</span> ${c}</span>
-                ${isSuperAdmin ? `
-                  <span class="inline-flex items-center gap-1">
-                    <button onclick="promptRenameColumn(${i}, '${c.replace(/'/g, "\\'")}')" title="Rename Column" class="text-slate-400 hover:text-blue-600 text-xs px-1">✎</button>
-                    <button onclick="removeColumn(${i}, '${c.replace(/'/g, "\\'")}')" title="Remove Column" class="text-slate-400 hover:text-red-600 text-xs font-bold px-1">×</button>
-                  </span>
-                ` : ''}
-              </div>
-            </th>
-          `).join('')}
-          ${canDelete ? '<th class="px-4 py-2.5 text-right">Actions</th>' : ''}
-        </tr>
-      `;
-
-      const bounds = sheet._rangeBounds || null;
-      document.getElementById('gridBody').innerHTML = sheet.rows.map((row, rIdx) => {
-        const cellsHtml = row.map((val, cIdx) => {
-          const isRestricted = val === '🔒 [RESTRICTED]';
-          const outOfBounds = bounds && (rIdx < bounds.r1 || rIdx > bounds.r2 || cIdx < bounds.c1 || cIdx > bounds.c2);
-          const cellEditable = canEdit && !isRestricted && !outOfBounds;
-
-          if (cellEditable) {
-            return `
-              <td class="p-0 border-r border-slate-200">
-                <input type="text" value="${val.replace(/"/g, '&quot;')}"
-                  onchange="updateCell(${rIdx}, ${cIdx}, this.value)"
-                  class="cell-input w-full px-4 py-2.5 text-sm bg-transparent" />
-              </td>
-            `;
-          }
-          return `<td class="px-4 py-2.5 border-r border-slate-200 ${isRestricted ? 'text-slate-400 italic bg-slate-50' : ''}">${val}</td>`;
-        }).join('');
-
-        return `
-          <tr class="hover:bg-slate-50/80">
-            <td class="px-3 py-2.5 text-center text-xs font-mono text-slate-400 border-r border-slate-200">${rIdx + 1}</td>
-            ${cellsHtml}
-            ${canDelete ? `
-              <td class="px-4 py-2.5 text-right">
-                <button onclick="deleteRow(${rIdx})" class="px-2.5 py-1 bg-red-50 text-red-600 hover:bg-red-100 rounded text-xs font-semibold">
-                  Delete
-                </button>
-              </td>` : ''}
-          </tr>
-        `;
-      }).join('') || `<tr><td colspan="${sheet.columns.length + 2}" class="text-center py-8 text-xs text-slate-400">No rows in this sheet yet.</td></tr>`;
-    }
-
-    // Change Password (Admin & Super Admin)
-    async function promptChangePassword(targetUserId, targetName) {
-      const newPassword = prompt(`Enter new password for ${targetName} (${targetUserId}):`);
-      if (!newPassword || !newPassword.trim()) return;
-      const res = await fetch(`/api/users/${encodeURIComponent(targetUserId)}/password`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorId: appState.currentUser.id, newPassword: newPassword.trim() })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        appState = data;
-        renderApp();
-        alert(`Password updated for ${targetUserId}.`);
-      } else {
-        alert(data.error || 'Could not change password');
-      }
-    }
-
-    // Revoke Access (Admin & Super Admin)
-    async function revokeUserAccess(targetUserId, targetName) {
-      if (!confirm(`Revoke access and delete user ${targetName} (${targetUserId})? They will immediately lose access.`)) return;
-      const res = await fetch(`/api/users/${encodeURIComponent(targetUserId)}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorId: appState.currentUser.id })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        appState = data;
-        renderApp();
-        alert(`Access revoked for ${targetUserId}.`);
-      } else {
-        alert(data.error || 'Could not revoke access');
-      }
-    }
-
-    // Manual Push/Pull Sync with Google Sheets
-    async function syncWithGoogleSheet(direction) {
-      const res = await fetch('/api/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorId: appState.currentUser.id, direction })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        appState = data.state;
-        renderApp();
-        alert(data.message);
-      } else {
-        alert(data.error || 'Sync failed');
-      }
-    }
-
-    document.getElementById('appendRowForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const inputs = [...document.querySelectorAll('#appendInputsContainer input')];
-      const rowValues = inputs.map(inp => inp.value);
-      const res = await fetch(`/api/spreadsheets/${activeSsId}/sheets/${encodeURIComponent(activeSheetName)}/rows`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorId: appState.currentUser.id, rowValues })
-      });
-      if (res.ok) {
-        appState = await res.json();
-        renderApp();
-      } else {
-        const err = await res.json();
-        alert(err.error);
-      }
-    });
-
-    async function updateCell(rowIndex, colIndex, value) {
-      const res = await fetch(`/api/spreadsheets/${activeSsId}/sheets/${encodeURIComponent(activeSheetName)}/cell`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorId: appState.currentUser.id, rowIndex, colIndex, value })
-      });
-      if (res.ok) {
-        appState = await res.json();
-      } else {
-        const err = await res.json();
-        alert(err.error);
-        refreshState();
-      }
-    }
-
-    async function deleteRow(rowIndex) {
-      if (!confirm(`Delete row ${rowIndex + 1}?`)) return;
-      const res = await fetch(`/api/spreadsheets/${activeSsId}/sheets/${encodeURIComponent(activeSheetName)}/rows/${rowIndex}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorId: appState.currentUser.id })
-      });
-      if (res.ok) {
-        appState = await res.json();
-        renderApp();
-      } else {
-        const err = await res.json();
-        alert(err.error);
-      }
-    }
-
-    function toggleNewSsColumns() {
-      const mode = document.getElementById('newSsColumnMode').value;
-      const wrap = document.getElementById('newSsCustomColsWrap');
-      const label = document.getElementById('newSsCustomColsLabel');
-      const input = document.getElementById('newSsExtraCols');
-
-      if (mode === 'default') {
-        wrap.classList.add('hidden');
-      } else if (mode === 'default_more') {
-        wrap.classList.remove('hidden');
-        label.textContent = 'Extra Columns to Add After Name & Phone Number (Comma-separated) *';
-        input.placeholder = 'e.g. Area, Availability, City';
-      } else if (mode === 'fresh') {
-        wrap.classList.remove('hidden');
-        label.textContent = 'Fresh Custom Columns (Comma-separated, no defaults) *';
-        input.placeholder = 'e.g. Item Code, Stock Qty, Warehouse';
-      }
-    }
-
-    async function createSpreadsheet() {
-      const name = document.getElementById('newSsName').value.trim();
-      if (!name) return alert('Spreadsheet name is required');
-      const description = document.getElementById('newSsDesc').value.trim();
-      const columnMode = document.getElementById('newSsColumnMode').value;
-      const extraColumns = document.getElementById('newSsExtraCols').value
-        .split(',')
-        .map(s => s.trim())
-        .filter(Boolean);
-
-      if ((columnMode === 'default_more' || columnMode === 'fresh') && !extraColumns.length) {
-        return alert('Please enter at least one column name.');
-      }
-
-      const res = await fetch('/api/spreadsheets', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorId: appState.currentUser.id, name, description, columnMode, extraColumns })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        appState = data;
-        document.getElementById('newSsName').value = '';
-        document.getElementById('newSsDesc').value = '';
-        document.getElementById('newSsExtraCols').value = '';
-        document.getElementById('newSsColumnMode').value = 'default';
-        toggleNewSsColumns();
-        closeModal('modalNewSpreadsheet');
-        renderApp();
-      } else {
-        alert(data.error || 'Could not create spreadsheet');
-      }
-    }
-
-    async function promptAddColumn() {
-      const colName = prompt('Enter new column header name:');
-      if (!colName) return;
-      const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorId: appState.currentUser.id, action: 'add_column', sheetName: activeSheetName, newColumnName: colName })
-      });
-      if (res.ok) {
-        appState = await res.json();
-        renderApp();
-      }
-    }
-
-    async function promptRenameColumn(colIndex, currentName) {
-      const newName = prompt(`Rename column "${currentName}" to:`, currentName);
-      if (!newName || newName.trim() === currentName) return;
-      const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          actorId: appState.currentUser.id,
-          action: 'rename_column',
-          sheetName: activeSheetName,
-          colIndex,
-          newColumnName: newName.trim()
-        })
-      });
-      if (res.ok) {
-        appState = await res.json();
-        renderApp();
-      }
-    }
-
-    async function removeColumn(colIndex, colName) {
-      if (!confirm(`Remove column "${colName}" and all data inside this column?`)) return;
-      const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          actorId: appState.currentUser.id,
-          action: 'remove_column',
-          sheetName: activeSheetName,
-          colIndex
-        })
-      });
-      if (res.ok) {
-        appState = await res.json();
-        renderApp();
-      } else {
-        const err = await res.json();
-        alert(err.error);
-      }
-    }
-
-    async function promptAddSheet() {
-      const sName = prompt('Enter new Sheet Tab name:');
-      if (!sName) return;
-      const customColsRaw = prompt(
-        'Enter comma-separated columns for this tab (or leave blank to use Default: Name, Phone Number):',
-        ''
-      );
-      const columns = customColsRaw
-        ? customColsRaw.split(',').map(s => s.trim()).filter(Boolean)
-        : [];
-
-      const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorId: appState.currentUser.id, action: 'add_sheet', sheetName: sName, columns })
-      });
-      if (res.ok) {
-        appState = await res.json();
-        renderApp();
-      }
-    }
-
-    async function deleteCurrentSpreadsheet() {
-      if (!confirm('Permanently delete this entire spreadsheet?')) return;
-      const res = await fetch(`/api/spreadsheets/${activeSsId}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorId: appState.currentUser.id })
-      });
-      if (res.ok) {
-        appState = await res.json();
-        activeSsId = null;
-        renderApp();
-      }
-    }
-
-    function openGrantModal() {
-      if (!appState.spreadsheets.length) {
-        return alert('Create at least one spreadsheet in the database before granting access.');
-      }
-      document.getElementById('grantUserId').value = appState.nextDcdsId;
-      document.getElementById('createdCredsBox').classList.add('hidden');
-      document.getElementById('optAdminRole').disabled = appState.currentUser.role !== 'super_admin';
-
-      document.getElementById('grantSsCheckboxes').innerHTML = appState.spreadsheets.map(ss => `
-        <label class="flex items-center gap-2 cursor-pointer">
-          <input type="checkbox" value="${ss.id}" class="grant-ss-cb" checked />
-          <span>${ss.name}</span>
-        </label>
-      `).join('');
-
-      toggleScopeFields();
-      openModal('modalGrantAccess');
-    }
-
-    function toggleScopeFields() {
-      const role = document.getElementById('grantRole').value;
-      document.getElementById('scopeGranularityBox').classList.toggle('hidden', role === 'admin');
-    }
-
-    function toggleRangeInput() {
-      const st = document.getElementById('grantScopeType').value;
-      document.getElementById('grantSheetNameWrap').classList.toggle('hidden', st === 'spreadsheet');
-      document.getElementById('grantCellRangeWrap').classList.toggle('hidden', st !== 'range');
-    }
-
-    async function submitGrantAccess() {
-      const role = document.getElementById('grantRole').value;
-      const spreadsheetIds = [...document.querySelectorAll('.grant-ss-cb:checked')].map(cb => cb.value);
-      if (!spreadsheetIds.length) return alert('Select at least one spreadsheet.');
-
-      const scopeType = role === 'admin' ? 'spreadsheet' : document.getElementById('grantScopeType').value;
-      const scope = {
-        type: scopeType,
-        spreadsheetIds,
-        sheetName: document.getElementById('grantSheetName').value.trim() || 'Sheet1',
-        cellRange: document.getElementById('grantCellRange').value.trim().toUpperCase()
-      };
-
-      const res = await fetch('/api/users', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          actorId: appState.currentUser.id,
-          name: document.getElementById('grantName').value,
-          email: document.getElementById('grantEmail').value,
-          password: document.getElementById('grantPassword').value,
-          role,
-          scope
-        })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        appState = data.state;
-        document.getElementById('grantUserId').value = appState.nextDcdsId;
-        const box = document.getElementById('createdCredsBox');
-        box.innerHTML = `
-          <strong>Access Created Successfully! Share these credentials:</strong><br/>
-          User ID: <code>${data.createdUser.id}</code> ${data.createdUser.email ? '| Gmail: ' + data.createdUser.email : ''}<br/>
-          Password: <code>${data.createdUser.password}</code> | Role: <b>${data.createdUser.role.toUpperCase()}</b>
-        `;
-        box.classList.remove('hidden');
-        renderApp();
-      } else {
-        alert(data.error);
-      }
-    }
-
-    async function saveWebhook() {
-      const webhookUrl = document.getElementById('webhookInput').value;
-      const res = await fetch('/api/webhook', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorId: appState.currentUser.id, webhookUrl })
-      });
-      if (res.ok) {
-        appState = await res.json();
-        closeModal('modalGoogleSync');
-        renderApp();
-        alert('Google Sheets Sync Webhook saved!');
-      }
-    }
-
-    function openModal(id) {
-      if (id === 'modalGoogleSync') {
-        document.getElementById('webhookInput').value = appState.googleSheetWebhook || '';
-      }
-      const el = document.getElementById(id);
-      el.classList.remove('hidden');
-      el.classList.add('flex');
-    }
-
-    function closeModal(id) {
-      const el = document.getElementById(id);
-      el.classList.add('hidden');
-      el.classList.remove('flex');
-    }
-
-    if (localStorage.getItem('dcds_user_id')) {
-      refreshState();
-    }
-  </script>
+  <script src="app.js"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen">
 
-  <!-- LOGIN SCREEN -->
+  <!-- LOGIN SCREEN (No exposed demo credentials) -->
   <div id="loginScreen" class="min-h-screen flex items-center justify-center p-4">
     <div class="bg-white border border-slate-200 rounded-2xl shadow-lg max-w-md w-full p-8">
       <div class="flex items-center gap-3 mb-6">
@@ -26,12 +26,12 @@
       <form id="loginForm" class="space-y-4">
         <div>
           <label class="block text-xs font-semibold uppercase text-slate-600 mb-1">DCDS User ID or Gmail</label>
-          <input id="loginIdentifier" type="text" required placeholder="e.g. DCDS001 or superadmin@digitalcielo.com"
+          <input id="loginIdentifier" type="text" required autocomplete="username" placeholder="Enter your DCDS ID or Gmail"
             class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
         </div>
         <div>
           <label class="block text-xs font-semibold uppercase text-slate-600 mb-1">Password</label>
-          <input id="loginPassword" type="password" required placeholder="••••••••"
+          <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••"
             class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
         </div>
         <p id="loginError" class="text-xs text-red-600 hidden"></p>
@@ -39,28 +39,6 @@
           Sign In to Workspace
         </button>
       </form>
-
-      <div class="mt-6 pt-5 border-t border-slate-100">
-        <p class="text-xs font-semibold text-slate-500 mb-2">Quick Demo Logins (Click to fill):</p>
-        <div class="grid grid-cols-2 gap-2 text-xs">
-          <button onclick="fillDemo('DCDS001','admin123')" class="p-2 text-left rounded-lg border border-slate-200 hover:bg-slate-50">
-            <span class="font-bold text-purple-700 block">Super Admin</span>
-            <span class="text-slate-500">DCDS001 / admin123</span>
-          </button>
-          <button onclick="fillDemo('DCDS002','admin123')" class="p-2 text-left rounded-lg border border-slate-200 hover:bg-slate-50">
-            <span class="font-bold text-amber-700 block">Admin (Scoped)</span>
-            <span class="text-slate-500">DCDS002 / admin123</span>
-          </button>
-          <button onclick="fillDemo('DCDS003','edit123')" class="p-2 text-left rounded-lg border border-slate-200 hover:bg-slate-50">
-            <span class="font-bold text-emerald-700 block">Editor (A1:B4)</span>
-            <span class="text-slate-500">DCDS003 / edit123</span>
-          </button>
-          <button onclick="fillDemo('DCDS004','view123')" class="p-2 text-left rounded-lg border border-slate-200 hover:bg-slate-50">
-            <span class="font-bold text-sky-700 block">Viewer (A1:B2)</span>
-            <span class="text-slate-500">DCDS004 / view123</span>
-          </button>
-        </div>
-      </div>
     </div>
   </div>
 
@@ -83,8 +61,11 @@
         <button id="btnGrantAccess" onclick="openGrantModal()" class="hidden px-3 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg hover:bg-emerald-700">
           + Grant Access / ID Gen
         </button>
+        <button id="btnSyncNow" onclick="syncWithGoogleSheet('push')" class="hidden px-3 py-1.5 bg-indigo-600 text-white text-xs font-semibold rounded-lg hover:bg-indigo-700">
+          Sync to Sheet
+        </button>
         <button id="btnGoogleSync" onclick="openModal('modalGoogleSync')" class="hidden px-3 py-1.5 bg-slate-800 text-white text-xs font-semibold rounded-lg hover:bg-slate-900">
-          Google Sheets Sync
+          Sheet Config
         </button>
         <div class="pl-3 border-l border-slate-200 flex items-center gap-3">
           <div class="text-right">
@@ -100,23 +81,28 @@
 
     <!-- Workspace Layout -->
     <div class="flex-1 flex flex-col md:flex-row">
-      <!-- Sidebar: Assigned Spreadsheets -->
-      <aside class="w-full md:w-72 bg-white border-r border-slate-200 p-4 flex flex-col justify-between">
+      <!-- Sidebar: Spreadsheets in DB & Admin/Super Admin User Management -->
+      <aside class="w-full md:w-80 bg-white border-r border-slate-200 p-4 flex flex-col justify-between">
         <div>
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Accessible Spreadsheets</h2>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Database Spreadsheets</h2>
           <div id="spreadsheetList" class="space-y-1.5"></div>
         </div>
 
+        <!-- Visible ONLY to Admin & Super Admin -->
         <div id="usersDirectoryPanel" class="mt-8 pt-4 border-t border-slate-200 hidden">
-          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Active Users</h3>
-          <div id="userListContainer" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Users & Access Control</h3>
+            <span class="text-[10px] text-slate-400">Admin Only</span>
+          </div>
+          <div id="userListContainer" class="space-y-2.5 max-h-80 overflow-y-auto text-xs"></div>
         </div>
       </aside>
 
       <!-- Main Spreadsheet Grid Area -->
       <main class="flex-1 p-6 overflow-x-auto">
-        <div id="emptyState" class="hidden text-center py-20 text-slate-500">
-          No spreadsheets assigned to your account yet.
+        <div id="emptyState" class="hidden text-center py-20 text-slate-500 space-y-3">
+          <p class="text-sm font-medium">No spreadsheets found in the database yet.</p>
+          <p id="emptyStateHint" class="text-xs text-slate-400"></p>
         </div>
 
         <div id="activeSpreadsheetView" class="hidden space-y-4">
@@ -267,14 +253,20 @@
   <!-- MODAL: GOOGLE SHEETS SYNC (Super Admin) -->
   <div id="modalGoogleSync" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
     <div class="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4">
-      <h3 class="text-lg font-bold">Live Google Sheets Backup / Sync</h3>
+      <h3 class="text-lg font-bold">Google Sheets Master Database Sync</h3>
       <p class="text-xs text-slate-600">
-        Your Oracle Cloud server automatically saves all data locally to <code>database.json</code>. To mirror every change to a live Google Sheet in your Google Drive, paste your deployed Google Apps Script Web App URL below:
+        Connect your <strong>DCDS Master Database</strong> Google Apps Script Web App URL below. Every row, column, and user credential syncs automatically, or you can manually Push/Pull anytime:
       </p>
       <input id="webhookInput" type="url" placeholder="https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec" class="w-full px-3 py-2 border rounded-lg text-xs" />
-      <div class="flex justify-end gap-2">
-        <button onclick="closeModal('modalGoogleSync')" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
-        <button onclick="saveWebhook()" class="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg">Save Webhook</button>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <div class="flex gap-2">
+          <button onclick="syncWithGoogleSheet('push')" class="px-3 py-2 text-xs font-semibold bg-indigo-600 text-white rounded-lg">Push to Sheet</button>
+          <button onclick="syncWithGoogleSheet('pull')" class="px-3 py-2 text-xs font-semibold bg-amber-600 text-white rounded-lg">Pull from Sheet</button>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="closeModal('modalGoogleSync')" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
+          <button onclick="saveWebhook()" class="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-lg">Save URL</button>
+        </div>
       </div>
     </div>
   </div>
@@ -283,11 +275,6 @@
     let appState = null;
     let activeSsId = null;
     let activeSheetName = null;
-
-    function fillDemo(id, pass) {
-      document.getElementById('loginIdentifier').value = id;
-      document.getElementById('loginPassword').value = pass;
-    }
 
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -327,6 +314,8 @@
     function logout() {
       localStorage.removeItem('dcds_user_id');
       appState = null;
+      document.getElementById('loginIdentifier').value = '';
+      document.getElementById('loginPassword').value = '';
       document.getElementById('appScreen').classList.add('hidden');
       document.getElementById('loginScreen').classList.remove('hidden');
     }
@@ -336,32 +325,71 @@
       document.getElementById('appScreen').classList.remove('hidden');
 
       const user = appState.currentUser;
+      const isSuperAdmin = user.role === 'super_admin';
+      const isAdminOrSuper = user.role === 'admin' || isSuperAdmin;
+
       document.getElementById('userNameDisplay').textContent = user.name;
       document.getElementById('userIdDisplay').textContent = `${user.id}${user.email ? ' • ' + user.email : ''}`;
       document.getElementById('roleBadge').textContent = user.role.replace('_', ' ').toUpperCase();
 
-      document.getElementById('btnNewSpreadsheet').classList.toggle('hidden', user.role !== 'super_admin');
-      document.getElementById('btnGoogleSync').classList.toggle('hidden', user.role !== 'super_admin');
-      document.getElementById('btnGrantAccess').classList.toggle('hidden', !(user.role === 'super_admin' || user.role === 'editor'));
-      document.getElementById('superAdminStructureControls').classList.toggle('hidden', user.role !== 'super_admin');
+      document.getElementById('btnNewSpreadsheet').classList.toggle('hidden', !isSuperAdmin);
+      document.getElementById('btnGoogleSync').classList.toggle('hidden', !isSuperAdmin);
+      document.getElementById('btnSyncNow').classList.toggle('hidden', !(isAdminOrSuper && appState.isSynced));
+      document.getElementById('btnGrantAccess').classList.toggle('hidden', !(isSuperAdmin || user.role === 'editor'));
+      document.getElementById('superAdminStructureControls').classList.toggle('hidden', !isSuperAdmin);
 
+      // Users & Access Control sidebar panel: ONLY visible to Admin & Super Admin
       const usersPanel = document.getElementById('usersDirectoryPanel');
-      if (appState.users && appState.users.length > 0) {
+      if (isAdminOrSuper && appState.users && appState.users.length > 0) {
         usersPanel.classList.remove('hidden');
-        document.getElementById('userListContainer').innerHTML = appState.users.map(u => `
-          <div class="p-2 rounded bg-slate-50 border border-slate-200">
-            <div class="font-bold text-slate-800">${u.id} — ${u.name}</div>
-            <div class="text-[11px] text-slate-500">${u.role.toUpperCase()} ${u.email ? '('+u.email+')' : ''}</div>
-          </div>
-        `).join('');
+        document.getElementById('userListContainer').innerHTML = appState.users.map(u => {
+          const canManageTarget =
+            isSuperAdmin ||
+            (user.role === 'admin' && u.role !== 'super_admin' && (u.role !== 'admin' || u.id === user.id));
+          const canRevokeTarget =
+            u.role !== 'super_admin' &&
+            u.id !== user.id &&
+            (isSuperAdmin || (user.role === 'admin' && u.role !== 'admin'));
+
+          return `
+            <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-bold text-slate-900">${u.id} — ${u.name}</span>
+                <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-slate-200 text-slate-700">${u.role.toUpperCase()}</span>
+              </div>
+              ${u.email ? `<div class="text-[11px] text-slate-500 truncate">${u.email}</div>` : ''}
+              <div class="text-[11px] text-slate-600 font-mono bg-white px-2 py-1 rounded border border-slate-200">
+                Pass: <span class="font-semibold text-slate-800">${u.password || '••••••'}</span>
+              </div>
+              ${canManageTarget ? `
+                <div class="flex items-center gap-1.5 pt-1">
+                  <button onclick="promptChangePassword('${u.id}', '${u.name.replace(/'/g, "\\'")}')"
+                    class="flex-1 px-2 py-1 bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 rounded text-[11px] font-semibold">
+                    Change Pass
+                  </button>
+                  ${canRevokeTarget ? `
+                    <button onclick="revokeUserAccess('${u.id}', '${u.name.replace(/'/g, "\\'")}')"
+                      class="px-2 py-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 rounded text-[11px] font-semibold">
+                      Revoke
+                    </button>
+                  ` : ''}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('');
       } else {
         usersPanel.classList.add('hidden');
       }
 
+      // Sidebar spreadsheets (only those in DB)
       const listEl = document.getElementById('spreadsheetList');
       if (!appState.spreadsheets.length) {
-        listEl.innerHTML = `<p class="text-xs text-slate-400">No spreadsheets accessible</p>`;
+        listEl.innerHTML = `<p class="text-xs text-slate-400">No spreadsheets in database</p>`;
         document.getElementById('emptyState').classList.remove('hidden');
+        document.getElementById('emptyStateHint').textContent = isSuperAdmin
+          ? 'Click "+ New Spreadsheet" in the top bar to create your first spreadsheet or pull from your connected Google Sheet.'
+          : 'Ask your Super Admin to create or assign a spreadsheet to your account.';
         document.getElementById('activeSpreadsheetView').classList.add('hidden');
         return;
       }
@@ -399,7 +427,7 @@
       document.getElementById('ssDesc').textContent = ss.description || '';
 
       let scopeMsg = 'Full Access';
-      if (user.role === 'admin') scopeMsg = 'Admin Access: Assigned Spreadsheets Only • Delete Rows Enabled';
+      if (user.role === 'admin') scopeMsg = 'Admin Access: Assigned Spreadsheets Only • Delete Rows, Change User Passwords & Revoke Access Enabled';
       if (user.role === 'editor') scopeMsg = `Editor Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • Read, Edit, Append & Share (No Delete)`;
       if (user.role === 'viewer') scopeMsg = `Viewer Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • Strict Read-Only`;
       document.getElementById('scopeBanner').textContent = scopeMsg;
@@ -486,6 +514,60 @@
           </tr>
         `;
       }).join('') || `<tr><td colspan="${sheet.columns.length + 2}" class="text-center py-8 text-xs text-slate-400">No rows in this sheet yet.</td></tr>`;
+    }
+
+    // Change Password (Admin & Super Admin)
+    async function promptChangePassword(targetUserId, targetName) {
+      const newPassword = prompt(`Enter new password for ${targetName} (${targetUserId}):`);
+      if (!newPassword || !newPassword.trim()) return;
+      const res = await fetch(`/api/users/${encodeURIComponent(targetUserId)}/password`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: appState.currentUser.id, newPassword: newPassword.trim() })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        appState = data;
+        renderApp();
+        alert(`Password updated for ${targetUserId}.`);
+      } else {
+        alert(data.error || 'Could not change password');
+      }
+    }
+
+    // Revoke Access (Admin & Super Admin)
+    async function revokeUserAccess(targetUserId, targetName) {
+      if (!confirm(`Revoke access and delete user ${targetName} (${targetUserId})? They will immediately lose access.`)) return;
+      const res = await fetch(`/api/users/${encodeURIComponent(targetUserId)}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: appState.currentUser.id })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        appState = data;
+        renderApp();
+        alert(`Access revoked for ${targetUserId}.`);
+      } else {
+        alert(data.error || 'Could not revoke access');
+      }
+    }
+
+    // Manual Push/Pull Sync with Google Sheets
+    async function syncWithGoogleSheet(direction) {
+      const res = await fetch('/api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId: appState.currentUser.id, direction })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        appState = data.state;
+        renderApp();
+        alert(data.message);
+      } else {
+        alert(data.error || 'Sync failed');
+      }
     }
 
     document.getElementById('appendRowForm').addEventListener('submit', async (e) => {
@@ -682,6 +764,9 @@
     }
 
     function openGrantModal() {
+      if (!appState.spreadsheets.length) {
+        return alert('Create at least one spreadsheet in the database before granting access.');
+      }
       document.getElementById('grantUserId').value = appState.nextDcdsId;
       document.getElementById('createdCredsBox').classList.add('hidden');
       document.getElementById('optAdminRole').disabled = appState.currentUser.role !== 'super_admin';
@@ -760,6 +845,7 @@
       if (res.ok) {
         appState = await res.json();
         closeModal('modalGoogleSync');
+        renderApp();
         alert('Google Sheets Sync Webhook saved!');
       }
     }

@@ -12,7 +12,6 @@ app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Clean Initial Database (Only Super Admin DCDS001, zero dummy spreadsheets)
 const DEFAULT_DB = {
   googleSheetWebhook: '',
   firstLoginSynced: false,
@@ -21,6 +20,8 @@ const DEFAULT_DB = {
       id: 'DCDS001',
       name: 'Super Admin (Owner)',
       email: 'superadmin@digitalcielo.com',
+      phone: '',
+      notes: 'System Owner',
       password: 'admin123',
       role: 'super_admin',
       scope: { type: 'all' }
@@ -30,6 +31,7 @@ const DEFAULT_DB = {
 };
 
 let memoryDB = null;
+let lastPullTimestamp = 0;
 
 function getWebhookUrl(db) {
   return (ENV_WEBHOOK || (db && db.googleSheetWebhook) || '').trim();
@@ -56,16 +58,16 @@ async function pullFromGoogleSheets(webhookUrl) {
   return null;
 }
 
-async function pushToGoogleSheets(webhookUrl, data) {
+async function pushToGoogleSheets(webhookUrl, data, emailNotice = null) {
   if (!webhookUrl || !webhookUrl.startsWith('https://')) {
-    return { ok: false, error: 'Missing or invalid Google Sheet Webhook URL (must start with https://).' };
+    return { ok: false, error: 'Missing or invalid Google Sheet Webhook URL.' };
   }
   try {
     const resp = await fetch(webhookUrl, {
       method: 'POST',
       redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'syncAll', payload: data })
+      body: JSON.stringify({ action: 'syncAll', payload: data, emailNotice })
     });
     const text = await resp.text();
     let resJson = null;
@@ -74,11 +76,12 @@ async function pushToGoogleSheets(webhookUrl, data) {
     } catch (_) {
       return {
         ok: false,
-        error: 'Google Apps Script returned non-JSON (check that Web App access is set to "Anyone").'
+        error: 'Google Apps Script returned non-JSON (verify Web App access is set to "Anyone").'
       };
     }
     if (resJson && resJson.ok) {
-      return { ok: true };
+      lastPullTimestamp = Date.now();
+      return { ok: true, emailResult: resJson.emailResult || null };
     }
     return { ok: false, error: (resJson && resJson.error) || 'Unknown Google Apps Script error.' };
   } catch (err) {
@@ -87,7 +90,6 @@ async function pushToGoogleSheets(webhookUrl, data) {
   }
 }
 
-// Load database from Google Sheets on server startup (if configured)
 async function initDB() {
   let savedWebhook = ENV_WEBHOOK;
   if (!savedWebhook && fs.existsSync(DB_FILE)) {
@@ -99,6 +101,7 @@ async function initDB() {
   const remoteData = await pullFromGoogleSheets(savedWebhook);
   if (remoteData) {
     memoryDB = remoteData;
+    lastPullTimestamp = Date.now();
     fs.writeFileSync(DB_FILE, JSON.stringify(memoryDB, null, 2), 'utf8');
     console.log('Loaded live database from Google Sheets successfully.');
     return;
@@ -122,7 +125,23 @@ function readDB() {
   return memoryDB;
 }
 
-async function writeDB(data) {
+async function syncFromSheetIfStale(force = false) {
+  const db = readDB();
+  const webhookUrl = getWebhookUrl(db);
+  if (!webhookUrl) return db;
+  if (!force && Date.now() - lastPullTimestamp < 12000) return db;
+
+  const remoteData = await pullFromGoogleSheets(webhookUrl);
+  if (remoteData) {
+    memoryDB = remoteData;
+    lastPullTimestamp = Date.now();
+    fs.writeFileSync(DB_FILE, JSON.stringify(memoryDB, null, 2), 'utf8');
+    return memoryDB;
+  }
+  return db;
+}
+
+async function writeDB(data, emailNotice = null) {
   if (ENV_WEBHOOK && !data.googleSheetWebhook) {
     data.googleSheetWebhook = ENV_WEBHOOK;
   }
@@ -131,12 +150,11 @@ async function writeDB(data) {
 
   const targetWebhook = getWebhookUrl(data);
   if (targetWebhook) {
-    return await pushToGoogleSheets(targetWebhook, data);
+    return await pushToGoogleSheets(targetWebhook, data, emailNotice);
   }
   return { ok: true, skipped: true };
 }
 
-// Helper: Generate next DCDS ID (+1 from highest existing ID)
 function getNextDcdsId(users) {
   let maxNum = 0;
   users.forEach((u) => {
@@ -150,7 +168,6 @@ function getNextDcdsId(users) {
   return 'DCDS' + String(nextNum).padStart(3, '0');
 }
 
-// Helper: Parse Excel-style cell range e.g. "A1:B4"
 function parseRange(rangeStr) {
   if (!rangeStr || !rangeStr.includes(':')) return null;
   const [start, end] = rangeStr.trim().toUpperCase().split(':');
@@ -172,7 +189,22 @@ function parseRange(rangeStr) {
   };
 }
 
-// Filter database response based on authenticated user's role & scope
+function getPortalOrigin(req) {
+  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+  const host = req.headers['x-forwarded-host'] || req.get('host');
+  return host ? `${proto}://${host}` : '';
+}
+
+function formatSpreadsheetNames(db, ids) {
+  if (!Array.isArray(ids) || !ids.length) return 'Assigned Spreadsheets';
+  return ids
+    .map((id) => {
+      const found = db.spreadsheets.find((s) => s.id === id);
+      return found ? found.name : id;
+    })
+    .join(', ');
+}
+
 function filterStateForUser(db, user, syncStatus = null) {
   const nextId = getNextDcdsId(db.users);
   const activeWebhook = getWebhookUrl(db);
@@ -239,10 +271,9 @@ function filterStateForUser(db, user, syncStatus = null) {
 
 // --- API ROUTES ---
 
-// Login Endpoint — Creates "Admins & Users" sheet in Google Sheets on first login
 app.post('/api/login', async (req, res) => {
   const { identifier, password } = req.body;
-  const db = readDB();
+  const db = await syncFromSheetIfStale(false);
   const cleanId = String(identifier || '').trim().toLowerCase();
   const user = db.users.find(
     (u) =>
@@ -262,37 +293,40 @@ app.post('/api/login', async (req, res) => {
   res.json(filterStateForUser(db, user, syncResult));
 });
 
-// Get State for Logged-in User
-app.get('/api/state/:userId', (req, res) => {
-  const db = readDB();
+app.get('/api/state/:userId', async (req, res) => {
+  if (req.params.userId === '__ping__') {
+    return res.json({ ok: true });
+  }
+  const forcePull = req.query.force === '1';
+  const db = await syncFromSheetIfStale(forcePull);
   const user = db.users.find((u) => u.id === req.params.userId);
   if (!user) return res.status(404).json({ error: 'User not found or access revoked' });
   res.json(filterStateForUser(db, user));
 });
 
-// Manual Two-Way Sync with Google Sheets (Admin & Super Admin)
 app.post('/api/sync', async (req, res) => {
   const { actorId, direction } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
-  if (!actor || (actor.role !== 'super_admin' && actor.role !== 'admin')) {
-    return res.status(403).json({ error: 'Only Admin or Super Admin can trigger spreadsheet sync.' });
+  if (!actor) {
+    return res.status(403).json({ error: 'Unauthorized user.' });
   }
   const targetWebhook = getWebhookUrl(db);
   if (!targetWebhook) {
-    return res.status(400).json({ error: 'No Google Sheet Webhook URL configured. Click "Sheet Config" to add it.' });
+    return res.status(400).json({ error: 'No Google Sheet Webhook URL configured.' });
   }
 
   if (direction === 'pull') {
     const remoteData = await pullFromGoogleSheets(targetWebhook);
     if (!remoteData) {
-      return res.status(502).json({ error: 'Could not pull data from Google Sheets (or _DCDS_STATE is empty).' });
+      return res.status(502).json({ error: 'Could not pull data from Google Sheets.' });
     }
     memoryDB = remoteData;
+    lastPullTimestamp = Date.now();
     fs.writeFileSync(DB_FILE, JSON.stringify(memoryDB, null, 2), 'utf8');
     const refreshedActor = memoryDB.users.find((u) => u.id === actorId) || actor;
     return res.json({
-      message: 'Pulled latest data from Google Sheets.',
+      message: 'Pulled latest edits from Google Sheets.',
       state: filterStateForUser(memoryDB, refreshedActor, { ok: true })
     });
   }
@@ -302,7 +336,7 @@ app.post('/api/sync', async (req, res) => {
     return res.status(502).json({ error: 'Sync failed: ' + pushRes.error });
   }
   res.json({
-    message: 'Synced all spreadsheets and Admins & Users to Google Sheets.',
+    message: 'Synced all spreadsheets and users to Google Sheets.',
     state: filterStateForUser(db, actor, pushRes)
   });
 });
@@ -413,18 +447,25 @@ app.post('/api/spreadsheets/:ssId/structure', async (req, res) => {
   res.json(filterStateForUser(db, actor, syncRes));
 });
 
-// Append Row (Super Admin, Admin, Editor)
+// Append Row (Super Admin, Admin, and Editor — Editors can ONLY append, nothing else)
 app.post('/api/spreadsheets/:ssId/sheets/:sheetName/rows', async (req, res) => {
   const { actorId, rowValues } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
   if (!actor || actor.role === 'viewer') {
-    return res.status(403).json({ error: 'Viewers cannot append rows.' });
+    return res.status(403).json({ error: 'Viewers are read-only and cannot append rows.' });
+  }
+  if (actor.role !== 'super_admin' && !(actor.scope?.spreadsheetIds || []).includes(req.params.ssId)) {
+    return res.status(403).json({ error: 'You do not have access to this spreadsheet.' });
   }
   const ss = db.spreadsheets.find((s) => s.id === req.params.ssId);
   if (!ss) return res.status(404).json({ error: 'Spreadsheet not found' });
   const sh = ss.sheets.find((s) => s.name === req.params.sheetName);
   if (!sh) return res.status(404).json({ error: 'Sheet not found' });
+
+  if (actor.role === 'editor' && actor.scope?.sheetName && actor.scope.sheetName !== req.params.sheetName) {
+    return res.status(403).json({ error: 'You can only append rows to your assigned sheet tab.' });
+  }
 
   const normalizedRow = sh.columns.map((_, i) => String((rowValues && rowValues[i]) || '').trim());
   sh.rows.push(normalizedRow);
@@ -432,25 +473,21 @@ app.post('/api/spreadsheets/:ssId/sheets/:sheetName/rows', async (req, res) => {
   res.json(filterStateForUser(db, actor, syncRes));
 });
 
-// Update Single Cell (Super Admin, Admin, Editor within allowed bounds)
+// Update Single Cell (ONLY Super Admin & Admin — Editors and Viewers CANNOT edit existing cells)
 app.put('/api/spreadsheets/:ssId/sheets/:sheetName/cell', async (req, res) => {
   const { actorId, rowIndex, colIndex, value } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
-  if (!actor || actor.role === 'viewer') {
-    return res.status(403).json({ error: 'Viewers cannot edit cells.' });
+  if (!actor || (actor.role !== 'super_admin' && actor.role !== 'admin')) {
+    return res.status(403).json({ error: 'Only Admin and Super Admin can edit existing cells. Editors can only append new rows.' });
+  }
+  if (actor.role === 'admin' && !(actor.scope?.spreadsheetIds || []).includes(req.params.ssId)) {
+    return res.status(403).json({ error: 'This spreadsheet is not assigned to your Admin account.' });
   }
   const ss = db.spreadsheets.find((s) => s.id === req.params.ssId);
   if (!ss) return res.status(404).json({ error: 'Spreadsheet not found' });
   const sh = ss.sheets.find((s) => s.name === req.params.sheetName);
   if (!sh || !sh.rows[rowIndex]) return res.status(404).json({ error: 'Row not found' });
-
-  if (actor.role === 'editor' && actor.scope?.type === 'range') {
-    const b = parseRange(actor.scope.cellRange);
-    if (b && (rowIndex < b.r1 || rowIndex > b.r2 || colIndex < b.c1 || colIndex > b.c2)) {
-      return res.status(403).json({ error: 'Cell outside your assigned Editor range.' });
-    }
-  }
 
   sh.rows[rowIndex][colIndex] = String(value ?? '').trim();
   const syncRes = await writeDB(db);
@@ -482,32 +519,117 @@ app.delete('/api/spreadsheets/:ssId/sheets/:sheetName/rows/:rowIndex', async (re
   res.json(filterStateForUser(db, actor));
 });
 
-// Grant Access / Create User with Auto-Incrementing DCDS ID (Super Admin & Editor)
+// Grant Access / Create User
+// - Super Admin: can create Admin, Editor, or Viewer
+// - Admin: can ONLY create Editor or Viewer (on their assigned spreadsheets)
+// - Editor & Viewer: CANNOT create users
 app.post('/api/users', async (req, res) => {
-  const { actorId, name, email, password, role, scope } = req.body;
+  const { actorId, name, email, phone, notes, password, role, scope, sendEmail } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
-  if (!actor || (actor.role !== 'super_admin' && actor.role !== 'editor')) {
-    return res.status(403).json({ error: 'Only Super Admin or Editor can grant access.' });
+  if (!actor || (actor.role !== 'super_admin' && actor.role !== 'admin')) {
+    return res.status(403).json({ error: 'Only Super Admin or Admin can create users and grant access.' });
   }
-  const assignedRole = actor.role === 'editor' && (role === 'admin' || role === 'super_admin') ? 'viewer' : role;
+
+  let assignedRole = role;
+  if (actor.role === 'admin') {
+    if (role !== 'editor' && role !== 'viewer') {
+      return res.status(403).json({ error: 'Admins can only create Editor and Viewer accounts.' });
+    }
+    const adminAllowed = actor.scope?.spreadsheetIds || [];
+    const requestedIds = (scope && scope.spreadsheetIds) || [];
+    const validIds = requestedIds.filter((id) => adminAllowed.includes(id));
+    if (!validIds.length) {
+      return res.status(403).json({ error: 'Select spreadsheets assigned to your Admin account.' });
+    }
+    scope.spreadsheetIds = validIds;
+  } else {
+    if (!['admin', 'editor', 'viewer'].includes(role)) {
+      return res.status(400).json({ error: 'Invalid role selected.' });
+    }
+  }
+
   const autoId = getNextDcdsId(db.users);
+  const cleanEmail = String(email || '').trim();
+  const cleanName = String(name || cleanEmail || autoId).trim();
+  const cleanPass = String(password || 'dcds@2026').trim();
 
   const newUser = {
     id: autoId,
-    name: String(name || email || autoId).trim(),
-    email: String(email || '').trim(),
-    password: String(password || 'dcds@2026').trim(),
+    name: cleanName,
+    email: cleanEmail,
+    phone: String(phone || '').trim(),
+    notes: String(notes || '').trim(),
+    password: cleanPass,
     role: assignedRole,
     scope: scope || { type: 'spreadsheet', spreadsheetIds: [] }
   };
 
   db.users.push(newUser);
-  const syncRes = await writeDB(db);
-  res.json({ createdUser: newUser, state: filterStateForUser(db, actor, syncRes) });
+
+  const emailNotice =
+    sendEmail !== false && cleanEmail
+      ? {
+          type: 'granted',
+          to: cleanEmail,
+          name: cleanName,
+          userId: autoId,
+          password: cleanPass,
+          roleLabel: assignedRole.replace('_', ' ').toUpperCase(),
+          spreadsheets: formatSpreadsheetNames(db, newUser.scope.spreadsheetIds),
+          actorName: actor.name,
+          portalUrl: getPortalOrigin(req)
+        }
+      : null;
+
+  const syncRes = await writeDB(db, emailNotice);
+  res.json({ createdUser: newUser, syncStatus: syncRes, state: filterStateForUser(db, actor, syncRes) });
 });
 
-// Change User Password (ONLY Admin & Super Admin)
+// Edit Full User Profile & Access Details (Super Admin Only)
+app.put('/api/users/:targetUserId', async (req, res) => {
+  const { actorId, name, email, phone, notes, password, role, scope, sendEmail } = req.body;
+  const db = readDB();
+  const actor = db.users.find((u) => u.id === actorId);
+  if (!actor || actor.role !== 'super_admin') {
+    return res.status(403).json({ error: 'Only Super Admin can edit user details.' });
+  }
+  const target = db.users.find((u) => u.id === req.params.targetUserId);
+  if (!target) return res.status(404).json({ error: 'User not found.' });
+
+  if (name !== undefined && String(name).trim()) target.name = String(name).trim();
+  if (email !== undefined) target.email = String(email).trim();
+  if (phone !== undefined) target.phone = String(phone).trim();
+  if (notes !== undefined) target.notes = String(notes).trim();
+  if (password !== undefined && String(password).trim()) target.password = String(password).trim();
+
+  if (target.role !== 'super_admin' && role && ['admin', 'editor', 'viewer'].includes(role)) {
+    target.role = role;
+  }
+  if (target.role !== 'super_admin' && scope) {
+    target.scope = scope;
+  }
+
+  const emailNotice =
+    sendEmail && target.email
+      ? {
+          type: 'updated',
+          to: target.email,
+          name: target.name,
+          userId: target.id,
+          password: target.password,
+          roleLabel: target.role.replace('_', ' ').toUpperCase(),
+          spreadsheets: target.role === 'super_admin' ? 'ALL SPREADSHEETS' : formatSpreadsheetNames(db, target.scope?.spreadsheetIds),
+          actorName: actor.name,
+          portalUrl: getPortalOrigin(req)
+        }
+      : null;
+
+  const syncRes = await writeDB(db, emailNotice);
+  res.json(filterStateForUser(db, actor, syncRes));
+});
+
+// Change User Password (Admin & Super Admin)
 app.put('/api/users/:targetUserId/password', async (req, res) => {
   const { actorId, newPassword } = req.body;
   const db = readDB();
@@ -532,7 +654,7 @@ app.put('/api/users/:targetUserId/password', async (req, res) => {
   res.json(filterStateForUser(db, actor, syncRes));
 });
 
-// Revoke User Access / Delete User (ONLY Admin & Super Admin)
+// Revoke User Access / Delete User + Automated Revocation Email (Admin & Super Admin)
 app.delete('/api/users/:targetUserId', async (req, res) => {
   const { actorId } = req.body;
   const db = readDB();
@@ -549,8 +671,19 @@ app.delete('/api/users/:targetUserId', async (req, res) => {
     return res.status(403).json({ error: 'Only Super Admin can revoke another Admin.' });
   }
 
+  const emailNotice = target.email
+    ? {
+        type: 'revoked',
+        to: target.email,
+        name: target.name,
+        userId: target.id,
+        roleLabel: target.role.replace('_', ' ').toUpperCase(),
+        actorName: actor.name
+      }
+    : null;
+
   db.users = db.users.filter((u) => u.id !== req.params.targetUserId);
-  const syncRes = await writeDB(db);
+  const syncRes = await writeDB(db, emailNotice);
   res.json(filterStateForUser(db, actor, syncRes));
 });
 
@@ -574,6 +707,6 @@ app.post('/api/webhook', async (req, res) => {
 
 initDB().then(() => {
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`DCDS RBAC Spreadsheet Server running at http://0.0.0.0:${PORT}`);
+    console.log(`DCDS SheetVault Server running at http://0.0.0.0:${PORT}`);
   });
 });

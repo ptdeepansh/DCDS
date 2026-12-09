@@ -1,0 +1,903 @@
+let appState = null;
+let activeSsId = null;
+let activeSheetName = null;
+let isBusy = false;
+let progressTimer = null;
+
+// --- UI Feedback Helpers: Loader, Progress Bar, Action Lock & Toasts ---
+function setControlsDisabled(disabled) {
+  document.querySelectorAll('button').forEach((btn) => {
+    if (!disabled && btn.id === 'optAdminRole' && appState?.currentUser?.role !== 'super_admin') {
+      btn.disabled = true;
+      return;
+    }
+    btn.disabled = disabled;
+    btn.classList.toggle('opacity-60', disabled);
+    btn.classList.toggle('cursor-not-allowed', disabled);
+  });
+}
+
+function showLoader(title = 'Processing', sub = 'Please wait — syncing with master spreadsheet...') {
+  isBusy = true;
+  setControlsDisabled(true);
+
+  document.getElementById('actionLoaderTitle').textContent = title;
+  document.getElementById('actionLoaderSub').textContent = sub;
+
+  const bar = document.getElementById('actionProgressBar');
+  const pct = document.getElementById('actionProgressPct');
+  let current = 15;
+  bar.style.width = '15%';
+  pct.textContent = '15%';
+
+  clearInterval(progressTimer);
+  progressTimer = setInterval(() => {
+    if (current < 90) {
+      current += Math.max(2, Math.round((90 - current) * 0.18));
+      bar.style.width = `${current}%`;
+      pct.textContent = `${current}%`;
+    }
+  }, 260);
+
+  const el = document.getElementById('actionLoader');
+  el.classList.remove('hidden');
+  el.classList.add('flex');
+}
+
+function hideLoader() {
+  clearInterval(progressTimer);
+  const bar = document.getElementById('actionProgressBar');
+  const pct = document.getElementById('actionProgressPct');
+  bar.style.width = '100%';
+  pct.textContent = '100%';
+
+  setTimeout(() => {
+    const el = document.getElementById('actionLoader');
+    el.classList.add('hidden');
+    el.classList.remove('flex');
+    isBusy = false;
+    setControlsDisabled(false);
+  }, 180);
+}
+
+function showToast(message, type = 'success') {
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  const styles = type === 'error'
+    ? 'bg-red-950 text-red-100 border-red-500/50'
+    : 'bg-royal-900 text-white border-gold-500/50';
+  const dot = type === 'error' ? 'bg-red-400' : 'bg-gold-400';
+
+  toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-2xl border shadow-xl text-xs font-semibold animate-fade-up ${styles}`;
+  toast.innerHTML = `<span class="w-2 h-2 rounded-full ${dot}"></span><span>${message}</span>`;
+  container.appendChild(toast);
+
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transition = 'opacity 0.3s ease';
+    setTimeout(() => toast.remove(), 320);
+  }, 3400);
+}
+
+function dismissBootScreen(showLogin = true) {
+  const boot = document.getElementById('renderBootScreen');
+  boot.style.opacity = '0';
+  setTimeout(() => {
+    boot.classList.add('hidden');
+    if (showLogin && !appState) {
+      const login = document.getElementById('loginScreen');
+      login.classList.remove('hidden');
+      login.classList.add('flex');
+    }
+  }, 420);
+}
+
+function toggleLoginPassword() {
+  const inp = document.getElementById('loginPassword');
+  const btn = document.getElementById('togglePassBtn');
+  if (inp.type === 'password') {
+    inp.type = 'text';
+    btn.textContent = 'HIDE';
+  } else {
+    inp.type = 'password';
+    btn.textContent = 'SHOW';
+  }
+}
+
+// --- Initial Boot Sequence (Handles Render Cold Start Gracefully) ---
+(async function bootApp() {
+  const slowTimer = setTimeout(() => {
+    document.getElementById('bootSlowHint').classList.remove('hidden');
+    document.getElementById('bootStatusText').textContent = 'Starting Render cloud container & loading database...';
+  }, 2800);
+
+  const savedUid = localStorage.getItem('dcds_user_id');
+  try {
+    if (savedUid) {
+      document.getElementById('bootStatusText').textContent = 'Restoring authenticated workspace session...';
+      const res = await fetch(`/api/state/${encodeURIComponent(savedUid)}`);
+      clearTimeout(slowTimer);
+      if (res.ok) {
+        appState = await res.json();
+        dismissBootScreen(false);
+        renderApp();
+        return;
+      } else {
+        localStorage.removeItem('dcds_user_id');
+      }
+    } else {
+      await fetch('/api/state/__ping__').catch(() => {});
+      clearTimeout(slowTimer);
+    }
+  } catch (_) {
+    clearTimeout(slowTimer);
+  }
+  dismissBootScreen(true);
+})();
+
+// --- Login Submit ---
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (isBusy) return;
+
+  const identifier = document.getElementById('loginIdentifier').value;
+  const password = document.getElementById('loginPassword').value;
+  const errEl = document.getElementById('loginError');
+  errEl.classList.add('hidden');
+
+  showLoader('Authenticating', 'Verifying credentials & loading spreadsheets...');
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, password })
+    });
+    const data = await res.json();
+    hideLoader();
+    if (!res.ok) {
+      errEl.textContent = data.error || 'Invalid credentials';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    appState = data;
+    localStorage.setItem('dcds_user_id', data.currentUser.id);
+    renderApp();
+    showToast(`Welcome back, ${data.currentUser.name}`);
+  } catch (err) {
+    hideLoader();
+    errEl.textContent = 'Server unreachable. Please try again.';
+    errEl.classList.remove('hidden');
+  }
+});
+
+async function refreshState() {
+  const uid = localStorage.getItem('dcds_user_id');
+  if (!uid) return;
+  const res = await fetch(`/api/state/${uid}`);
+  if (res.ok) {
+    appState = await res.json();
+    renderApp();
+  } else {
+    logout();
+  }
+}
+
+function logout() {
+  if (isBusy) return;
+  localStorage.removeItem('dcds_user_id');
+  appState = null;
+  document.getElementById('loginIdentifier').value = '';
+  document.getElementById('loginPassword').value = '';
+  document.getElementById('appScreen').classList.add('hidden');
+  document.getElementById('appScreen').classList.remove('flex');
+  const login = document.getElementById('loginScreen');
+  login.classList.remove('hidden');
+  login.classList.add('flex');
+}
+
+function renderApp() {
+  document.getElementById('loginScreen').classList.add('hidden');
+  document.getElementById('loginScreen').classList.remove('flex');
+  const appEl = document.getElementById('appScreen');
+  appEl.classList.remove('hidden');
+  appEl.classList.add('flex');
+
+  const user = appState.currentUser;
+  const isSuperAdmin = user.role === 'super_admin';
+  const isAdminOrSuper = user.role === 'admin' || isSuperAdmin;
+
+  document.getElementById('userNameDisplay').textContent = user.name;
+  document.getElementById('userIdDisplay').textContent = `${user.id}${user.email ? ' • ' + user.email : ''}`;
+  document.getElementById('roleBadge').textContent = user.role.replace('_', ' ').toUpperCase();
+
+  document.getElementById('btnNewSpreadsheet').classList.toggle('hidden', !isSuperAdmin);
+  document.getElementById('btnGoogleSync').classList.toggle('hidden', !isSuperAdmin);
+  document.getElementById('btnSyncNow').classList.toggle('hidden', !(isAdminOrSuper && appState.isSynced));
+  document.getElementById('btnGrantAccess').classList.toggle('hidden', !(isSuperAdmin || user.role === 'editor'));
+  document.getElementById('superAdminStructureControls').classList.toggle('hidden', !isSuperAdmin);
+
+  // Users & Access Control sidebar panel: ONLY visible to Admin & Super Admin
+  const usersPanel = document.getElementById('usersDirectoryPanel');
+  if (isAdminOrSuper && appState.users && appState.users.length > 0) {
+    usersPanel.classList.remove('hidden');
+    document.getElementById('userListContainer').innerHTML = appState.users.map(u => {
+      const canManageTarget =
+        isSuperAdmin ||
+        (user.role === 'admin' && u.role !== 'super_admin' && (u.role !== 'admin' || u.id === user.id));
+      const canRevokeTarget =
+        u.role !== 'super_admin' &&
+        u.id !== user.id &&
+        (isSuperAdmin || (user.role === 'admin' && u.role !== 'admin'));
+
+      return `
+        <div class="p-3 rounded-xl bg-ivory border border-slate-200 hover:border-gold-500/50 transition space-y-1.5">
+          <div class="flex items-center justify-between gap-1">
+            <span class="font-bold text-royal-950 truncate">${u.id} — ${u.name}</span>
+            <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-royal-900 text-gold-400 shrink-0">${u.role.toUpperCase()}</span>
+          </div>
+          ${u.email ? `<div class="text-[11px] text-slate-500 truncate">${u.email}</div>` : ''}
+          <div class="text-[11px] text-slate-600 font-mono bg-white px-2.5 py-1 rounded-lg border border-slate-200 flex items-center justify-between">
+            <span>Pass: <strong class="text-royal-900">${u.password || '••••••'}</strong></span>
+          </div>
+          ${canManageTarget ? `
+            <div class="flex items-center gap-1.5 pt-1">
+              <button onclick="promptChangePassword('${u.id}', '${u.name.replace(/'/g, "\'")}')"
+                class="flex-1 px-2 py-1 bg-gold-100 text-royal-900 border border-gold-500/40 hover:bg-gold-500 hover:text-royal-950 rounded-lg text-[11px] font-bold transition">
+                Change Pass
+              </button>
+              ${canRevokeTarget ? `
+                <button onclick="revokeUserAccess('${u.id}', '${u.name.replace(/'/g, "\'")}')"
+                  class="px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-600 hover:text-white rounded-lg text-[11px] font-bold transition">
+                  Revoke
+                </button>
+              ` : ''}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+  } else {
+    usersPanel.classList.add('hidden');
+  }
+
+  // Sidebar spreadsheets (only those in DB)
+  document.getElementById('ssCountBadge').textContent = appState.spreadsheets.length;
+  const listEl = document.getElementById('spreadsheetList');
+  if (!appState.spreadsheets.length) {
+    listEl.innerHTML = `<p class="text-xs text-slate-400 italic py-2">No spreadsheets in database</p>`;
+    document.getElementById('emptyState').classList.remove('hidden');
+    document.getElementById('emptyStateHint').textContent = isSuperAdmin
+      ? 'Click "+ New Spreadsheet" in the royal header bar to create your first spreadsheet or pull existing records from Google Sheets.'
+      : 'Ask your Super Admin to create or assign a spreadsheet to your account.';
+    document.getElementById('activeSpreadsheetView').classList.add('hidden');
+    return;
+  }
+
+  document.getElementById('emptyState').classList.add('hidden');
+  document.getElementById('activeSpreadsheetView').classList.remove('hidden');
+
+  if (!activeSsId || !appState.spreadsheets.some(s => s.id === activeSsId)) {
+    activeSsId = appState.spreadsheets[0].id;
+  }
+
+  listEl.innerHTML = appState.spreadsheets.map(ss => {
+    const isActive = ss.id === activeSsId;
+    return `
+      <button onclick="selectSpreadsheet('${ss.id}')"
+        class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+          isActive
+            ? 'bg-royal-900 text-white border border-gold-500/50 shadow-sm'
+            : 'hover:bg-royal-50 text-royal-900 border border-transparent'
+        }">
+        <div class="truncate ${isActive ? 'text-gold-400 font-bold' : ''}">${ss.name}</div>
+        <div class="text-[11px] font-normal ${isActive ? 'text-indigo-200' : 'text-slate-400'} truncate">${ss.sheets.length} sheet(s)</div>
+      </button>
+    `;
+  }).join('');
+
+  renderActiveSpreadsheet();
+}
+
+function selectSpreadsheet(id) {
+  if (isBusy) return;
+  activeSsId = id;
+  activeSheetName = null;
+  document.getElementById('gridSearchInput').value = '';
+  renderApp();
+}
+
+function renderActiveSpreadsheet() {
+  const user = appState.currentUser;
+  const ss = appState.spreadsheets.find(s => s.id === activeSsId);
+  if (!ss) return;
+
+  document.getElementById('ssTitle').textContent = ss.name;
+  document.getElementById('ssDesc').textContent = ss.description || '';
+
+  let scopeMsg = 'Super Admin • Full Sovereign Control';
+  if (user.role === 'admin') scopeMsg = 'Admin Access • Assigned Spreadsheets Only • Delete Rows & Manage Assigned Users';
+  if (user.role === 'editor') scopeMsg = `Editor Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • Read, Edit, Append & Share`;
+  if (user.role === 'viewer') scopeMsg = `Viewer Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • Strict Read-Only`;
+  document.getElementById('scopeBanner').textContent = scopeMsg;
+
+  if (!activeSheetName || !ss.sheets.some(sh => sh.name === activeSheetName)) {
+    activeSheetName = ss.sheets[0].name;
+  }
+
+  document.getElementById('sheetTabs').innerHTML = ss.sheets.map(sh => `
+    <button onclick="if(!isBusy){ activeSheetName='${sh.name}'; renderActiveSpreadsheet(); }"
+      class="px-4 py-1.5 rounded-xl text-xs font-bold transition ${
+        sh.name === activeSheetName
+          ? 'bg-royal-900 text-gold-400 border border-gold-500/40 shadow-xs'
+          : 'bg-white text-royal-800 border border-slate-200 hover:bg-royal-50'
+      }">
+      ${sh.name}
+    </button>
+  `).join('');
+
+  const sheet = ss.sheets.find(sh => sh.name === activeSheetName);
+  document.getElementById('rowCountBadge').textContent = `${sheet.rows.length} record(s)`;
+
+  const canEdit = user.role !== 'viewer';
+  const canDelete = user.role === 'admin' || user.role === 'super_admin';
+  const isSuperAdmin = user.role === 'super_admin';
+
+  const appendForm = document.getElementById('appendRowForm');
+  if (canEdit) {
+    appendForm.classList.remove('hidden');
+    document.getElementById('appendInputsContainer').innerHTML = sheet.columns.map((col, idx) => `
+      <div>
+        <label class="block text-[11px] font-bold text-royal-800 mb-1">${col}</label>
+        <input type="text" data-col-idx="${idx}" required placeholder="Enter ${col}"
+          class="w-full px-3 py-1.5 bg-ivory border border-slate-300 rounded-xl text-xs focus:border-royal-700 focus:ring-2 focus:ring-gold-500/30 outline-none" />
+      </div>
+    `).join('');
+  } else {
+    appendForm.classList.add('hidden');
+  }
+
+  const colLetter = (i) => String.fromCharCode(65 + i);
+  document.getElementById('gridHead').innerHTML = `
+    <tr>
+      <th class="px-3.5 py-3 w-12 text-center border-r border-white/10 text-gold-400">#</th>
+      ${sheet.columns.map((c, i) => `
+        <th class="px-4 py-3 border-r border-white/10">
+          <div class="flex items-center justify-between gap-2">
+            <span><span class="text-gold-400 font-bold mr-1.5">${colLetter(i)}</span> ${c}</span>
+            ${isSuperAdmin ? `
+              <span class="inline-flex items-center gap-1">
+                <button onclick="promptRenameColumn(${i}, '${c.replace(/'/g, "\'")}')" title="Rename Column" class="text-indigo-200 hover:text-gold-400 text-xs px-1 transition">✎</button>
+                <button onclick="removeColumn(${i}, '${c.replace(/'/g, "\'")}')" title="Remove Column" class="text-indigo-200 hover:text-red-400 text-xs font-bold px-1 transition">×</button>
+              </span>
+            ` : ''}
+          </div>
+        </th>
+      `).join('')}
+      ${canDelete ? '<th class="px-4 py-3 text-right text-gold-400">Actions</th>' : ''}
+    </tr>
+  `;
+
+  const query = (document.getElementById('gridSearchInput').value || '').trim().toLowerCase();
+  const bounds = sheet._rangeBounds || null;
+
+  const filteredRows = sheet.rows
+    .map((row, originalIndex) => ({ row, originalIndex }))
+    .filter(({ row }) => !query || row.some(cell => String(cell).toLowerCase().includes(query)));
+
+  document.getElementById('gridBody').innerHTML = filteredRows.map(({ row, originalIndex: rIdx }) => {
+    const cellsHtml = row.map((val, cIdx) => {
+      const isRestricted = val === '🔒 [RESTRICTED]';
+      const outOfBounds = bounds && (rIdx < bounds.r1 || rIdx > bounds.r2 || cIdx < bounds.c1 || cIdx > bounds.c2);
+      const cellEditable = canEdit && !isRestricted && !outOfBounds;
+
+      if (cellEditable) {
+        return `
+          <td class="p-0 border-r border-slate-200">
+            <input type="text" value="${val.replace(/"/g, '&quot;')}"
+              onchange="updateCell(${rIdx}, ${cIdx}, this.value, this)"
+              class="cell-input w-full px-4 py-2.5 text-sm bg-transparent text-royal-950" />
+          </td>
+        `;
+      }
+      return `<td class="px-4 py-2.5 border-r border-slate-200 ${isRestricted ? 'text-slate-400 italic bg-slate-50/90' : 'text-royal-950'}">${val}</td>`;
+    }).join('');
+
+    return `
+      <tr class="hover:bg-royal-50/60 transition-colors">
+        <td class="px-3.5 py-2.5 text-center text-xs font-mono text-slate-400 border-r border-slate-200">${rIdx + 1}</td>
+        ${cellsHtml}
+        ${canDelete ? `
+          <td class="px-4 py-2.5 text-right">
+            <button onclick="deleteRow(${rIdx})" class="px-2.5 py-1 bg-red-50 text-red-700 hover:bg-red-600 hover:text-white rounded-lg text-xs font-bold transition">
+              Delete
+            </button>
+          </td>` : ''}
+      </tr>
+    `;
+  }).join('') || `<tr><td colspan="${sheet.columns.length + 2}" class="text-center py-10 text-xs text-slate-400">No matching records in this sheet.</td></tr>`;
+}
+
+// Change Password (Admin & Super Admin)
+async function promptChangePassword(targetUserId, targetName) {
+  if (isBusy) return;
+  const newPassword = prompt(`Enter new password for ${targetName} (${targetUserId}):`);
+  if (!newPassword || !newPassword.trim()) return;
+  showLoader('Updating Credentials', `Changing password for ${targetUserId}...`);
+  try {
+    const res = await fetch(`/api/users/${encodeURIComponent(targetUserId)}/password`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: appState.currentUser.id, newPassword: newPassword.trim() })
+    });
+    const data = await res.json();
+    hideLoader();
+    if (res.ok) {
+      appState = data;
+      renderApp();
+      showToast(`Password updated for ${targetUserId}`);
+    } else {
+      showToast(data.error || 'Could not change password', 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while updating password', 'error');
+  }
+}
+
+// Revoke Access (Admin & Super Admin)
+async function revokeUserAccess(targetUserId, targetName) {
+  if (isBusy) return;
+  if (!confirm(`Revoke access and delete user ${targetName} (${targetUserId})? They will immediately lose access.`)) return;
+  showLoader('Revoking Access', `Removing ${targetUserId} from system...`);
+  try {
+    const res = await fetch(`/api/users/${encodeURIComponent(targetUserId)}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: appState.currentUser.id })
+    });
+    const data = await res.json();
+    hideLoader();
+    if (res.ok) {
+      appState = data;
+      renderApp();
+      showToast(`Access revoked for ${targetUserId}`);
+    } else {
+      showToast(data.error || 'Could not revoke access', 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while revoking access', 'error');
+  }
+}
+
+// Manual Push/Pull Sync with Google Sheets
+async function syncWithGoogleSheet(direction) {
+  if (isBusy) return;
+  showLoader(
+    direction === 'pull' ? 'Pulling Data' : 'Syncing Master Sheet',
+    direction === 'pull' ? 'Fetching latest records from Google Sheets...' : 'Pushing spreadsheets & user credentials to Google Sheets...'
+  );
+  try {
+    const res = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: appState.currentUser.id, direction })
+    });
+    const data = await res.json();
+    hideLoader();
+    if (res.ok) {
+      appState = data.state;
+      renderApp();
+      showToast(data.message);
+    } else {
+      showToast(data.error || 'Sync failed', 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error during sync', 'error');
+  }
+}
+
+document.getElementById('appendRowForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (isBusy) return;
+
+  const inputs = [...document.querySelectorAll('#appendInputsContainer input')];
+  const rowValues = inputs.map(inp => inp.value);
+  showLoader('Appending Record', 'Saving new row & syncing...');
+  try {
+    const res = await fetch(`/api/spreadsheets/${activeSsId}/sheets/${encodeURIComponent(activeSheetName)}/rows`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: appState.currentUser.id, rowValues })
+    });
+    hideLoader();
+    if (res.ok) {
+      appState = await res.json();
+      renderApp();
+      showToast('New record added');
+    } else {
+      const err = await res.json();
+      showToast(err.error, 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while adding row', 'error');
+  }
+});
+
+async function updateCell(rowIndex, colIndex, value, inputEl) {
+  if (isBusy) return;
+  showLoader('Saving Cell', 'Updating value & syncing to sheet...');
+  if (inputEl) inputEl.disabled = true;
+
+  try {
+    const res = await fetch(`/api/spreadsheets/${activeSsId}/sheets/${encodeURIComponent(activeSheetName)}/cell`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: appState.currentUser.id, rowIndex, colIndex, value })
+    });
+    hideLoader();
+    if (inputEl) inputEl.disabled = false;
+    if (res.ok) {
+      appState = await res.json();
+      showToast('Cell saved');
+    } else {
+      const err = await res.json();
+      showToast(err.error, 'error');
+      refreshState();
+    }
+  } catch (err) {
+    hideLoader();
+    if (inputEl) inputEl.disabled = false;
+    showToast('Network error while saving cell', 'error');
+  }
+}
+
+async function deleteRow(rowIndex) {
+  if (isBusy) return;
+  if (!confirm(`Delete row ${rowIndex + 1}?`)) return;
+  showLoader('Deleting Record', 'Removing row from spreadsheet...');
+  try {
+    const res = await fetch(`/api/spreadsheets/${activeSsId}/sheets/${encodeURIComponent(activeSheetName)}/rows/${rowIndex}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: appState.currentUser.id })
+    });
+    hideLoader();
+    if (res.ok) {
+      appState = await res.json();
+      renderApp();
+      showToast('Row deleted');
+    } else {
+      const err = await res.json();
+      showToast(err.error, 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while deleting row', 'error');
+  }
+}
+
+function toggleNewSsColumns() {
+  const mode = document.getElementById('newSsColumnMode').value;
+  const wrap = document.getElementById('newSsCustomColsWrap');
+  const label = document.getElementById('newSsCustomColsLabel');
+  const input = document.getElementById('newSsExtraCols');
+
+  if (mode === 'default') {
+    wrap.classList.add('hidden');
+  } else if (mode === 'default_more') {
+    wrap.classList.remove('hidden');
+    label.textContent = 'Extra Columns to Add After Name & Phone Number (Comma-separated) *';
+    input.placeholder = 'e.g. Area, Availability, City';
+  } else if (mode === 'fresh') {
+    wrap.classList.remove('hidden');
+    label.textContent = 'Fresh Custom Columns (Comma-separated, no defaults) *';
+    input.placeholder = 'e.g. Item Code, Stock Qty, Warehouse';
+  }
+}
+
+async function createSpreadsheet() {
+  if (isBusy) return;
+  const name = document.getElementById('newSsName').value.trim();
+  if (!name) return showToast('Spreadsheet name is required', 'error');
+  const description = document.getElementById('newSsDesc').value.trim();
+  const columnMode = document.getElementById('newSsColumnMode').value;
+  const extraColumns = document.getElementById('newSsExtraCols').value
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  if ((columnMode === 'default_more' || columnMode === 'fresh') && !extraColumns.length) {
+    return showToast('Please enter at least one column name.', 'error');
+  }
+
+  showLoader('Creating Spreadsheet', `Initializing "${name}"...`);
+  try {
+    const res = await fetch('/api/spreadsheets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: appState.currentUser.id, name, description, columnMode, extraColumns })
+    });
+    const data = await res.json();
+    hideLoader();
+    if (res.ok) {
+      appState = data;
+      document.getElementById('newSsName').value = '';
+      document.getElementById('newSsDesc').value = '';
+      document.getElementById('newSsExtraCols').value = '';
+      document.getElementById('newSsColumnMode').value = 'default';
+      toggleNewSsColumns();
+      closeModal('modalNewSpreadsheet');
+      renderApp();
+      showToast(`Created "${name}"`);
+    } else {
+      showToast(data.error || 'Could not create spreadsheet', 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while creating spreadsheet', 'error');
+  }
+}
+
+async function promptAddColumn() {
+  if (isBusy) return;
+  const colName = prompt('Enter new column header name:');
+  if (!colName) return;
+  showLoader('Updating Schema', `Adding column "${colName}"...`);
+  try {
+    const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: appState.currentUser.id, action: 'add_column', sheetName: activeSheetName, newColumnName: colName })
+    });
+    hideLoader();
+    if (res.ok) {
+      appState = await res.json();
+      renderApp();
+      showToast(`Column "${colName}" added`);
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while adding column', 'error');
+  }
+}
+
+async function promptRenameColumn(colIndex, currentName) {
+  if (isBusy) return;
+  const newName = prompt(`Rename column "${currentName}" to:`, currentName);
+  if (!newName || newName.trim() === currentName) return;
+  showLoader('Renaming Column', `Updating "${currentName}" to "${newName.trim()}"...`);
+  try {
+    const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        actorId: appState.currentUser.id,
+        action: 'rename_column',
+        sheetName: activeSheetName,
+        colIndex,
+        newColumnName: newName.trim()
+      })
+    });
+    hideLoader();
+    if (res.ok) {
+      appState = await res.json();
+      renderApp();
+      showToast('Column renamed');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while renaming column', 'error');
+  }
+}
+
+async function removeColumn(colIndex, colName) {
+  if (isBusy) return;
+  if (!confirm(`Remove column "${colName}" and all data inside this column?`)) return;
+  showLoader('Removing Column', `Deleting "${colName}"...`);
+  try {
+    const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        actorId: appState.currentUser.id,
+        action: 'remove_column',
+        sheetName: activeSheetName,
+        colIndex
+      })
+    });
+    hideLoader();
+    if (res.ok) {
+      appState = await res.json();
+      renderApp();
+      showToast(`Column "${colName}" removed`);
+    } else {
+      const err = await res.json();
+      showToast(err.error, 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while removing column', 'error');
+  }
+}
+
+async function promptAddSheet() {
+  if (isBusy) return;
+  const sName = prompt('Enter new Sheet Tab name:');
+  if (!sName) return;
+  const customColsRaw = prompt(
+    'Enter comma-separated columns for this tab (or leave blank to use Default: Name, Phone Number):',
+    ''
+  );
+  const columns = customColsRaw
+    ? customColsRaw.split(',').map(s => s.trim()).filter(Boolean)
+    : [];
+
+  showLoader('Adding Sheet Tab', `Creating tab "${sName}"...`);
+  try {
+    const res = await fetch(`/api/spreadsheets/${activeSsId}/structure`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: appState.currentUser.id, action: 'add_sheet', sheetName: sName, columns })
+    });
+    hideLoader();
+    if (res.ok) {
+      appState = await res.json();
+      renderApp();
+      showToast(`Sheet tab "${sName}" created`);
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while adding sheet tab', 'error');
+  }
+}
+
+async function deleteCurrentSpreadsheet() {
+  if (isBusy) return;
+  if (!confirm('Permanently delete this entire spreadsheet?')) return;
+  showLoader('Deleting Spreadsheet', 'Removing spreadsheet & syncing...');
+  try {
+    const res = await fetch(`/api/spreadsheets/${activeSsId}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: appState.currentUser.id })
+    });
+    hideLoader();
+    if (res.ok) {
+      appState = await res.json();
+      activeSsId = null;
+      renderApp();
+      showToast('Spreadsheet deleted');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while deleting spreadsheet', 'error');
+  }
+}
+
+function openGrantModal() {
+  if (isBusy) return;
+  if (!appState.spreadsheets.length) {
+    return showToast('Create at least one spreadsheet before granting access.', 'error');
+  }
+  document.getElementById('grantUserId').value = appState.nextDcdsId;
+  document.getElementById('createdCredsBox').classList.add('hidden');
+  document.getElementById('optAdminRole').disabled = appState.currentUser.role !== 'super_admin';
+
+  document.getElementById('grantSsCheckboxes').innerHTML = appState.spreadsheets.map(ss => `
+    <label class="flex items-center gap-2 cursor-pointer py-0.5">
+      <input type="checkbox" value="${ss.id}" class="grant-ss-cb accent-royal-900" checked />
+      <span class="font-medium text-royal-900">${ss.name}</span>
+    </label>
+  `).join('');
+
+  toggleScopeFields();
+  openModal('modalGrantAccess');
+}
+
+function toggleScopeFields() {
+  const role = document.getElementById('grantRole').value;
+  document.getElementById('scopeGranularityBox').classList.toggle('hidden', role === 'admin');
+}
+
+function toggleRangeInput() {
+  const st = document.getElementById('grantScopeType').value;
+  document.getElementById('grantSheetNameWrap').classList.toggle('hidden', st === 'spreadsheet');
+  document.getElementById('grantCellRangeWrap').classList.toggle('hidden', st !== 'range');
+}
+
+async function submitGrantAccess() {
+  if (isBusy) return;
+  const role = document.getElementById('grantRole').value;
+  const spreadsheetIds = [...document.querySelectorAll('.grant-ss-cb:checked')].map(cb => cb.value);
+  if (!spreadsheetIds.length) return showToast('Select at least one spreadsheet.', 'error');
+
+  const scopeType = role === 'admin' ? 'spreadsheet' : document.getElementById('grantScopeType').value;
+  const scope = {
+    type: scopeType,
+    spreadsheetIds,
+    sheetName: document.getElementById('grantSheetName').value.trim() || 'Sheet1',
+    cellRange: document.getElementById('grantCellRange').value.trim().toUpperCase()
+  };
+
+  showLoader('Generating User ID', 'Creating credentials & syncing to sheet...');
+  try {
+    const res = await fetch('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        actorId: appState.currentUser.id,
+        name: document.getElementById('grantName').value,
+        email: document.getElementById('grantEmail').value,
+        password: document.getElementById('grantPassword').value,
+        role,
+        scope
+      })
+    });
+    const data = await res.json();
+    hideLoader();
+    if (res.ok) {
+      appState = data.state;
+      document.getElementById('grantUserId').value = appState.nextDcdsId;
+      const box = document.getElementById('createdCredsBox');
+      box.innerHTML = `
+        <strong>Access Created Successfully! Share these credentials:</strong><br/>
+        User ID: <code>${data.createdUser.id}</code> ${data.createdUser.email ? '| Gmail: ' + data.createdUser.email : ''}<br/>
+        Password: <code>${data.createdUser.password}</code> | Role: <b>${data.createdUser.role.toUpperCase()}</b>
+      `;
+      box.classList.remove('hidden');
+      renderApp();
+      showToast(`Created user ${data.createdUser.id}`);
+    } else {
+      showToast(data.error, 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while creating user', 'error');
+  }
+}
+
+async function saveWebhook() {
+  if (isBusy) return;
+  const webhookUrl = document.getElementById('webhookInput').value;
+  showLoader('Connecting Sheet', 'Testing Google Apps Script webhook...');
+  try {
+    const res = await fetch('/api/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actorId: appState.currentUser.id, webhookUrl })
+    });
+    const data = await res.json();
+    hideLoader();
+    if (res.ok) {
+      appState = data;
+      closeModal('modalGoogleSync');
+      renderApp();
+      showToast('Google Sheets connected & synced');
+    } else {
+      showToast(data.error || 'Webhook connection failed', 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('Network error while saving webhook', 'error');
+  }
+}
+
+function openModal(id) {
+  if (isBusy) return;
+  if (id === 'modalGoogleSync') {
+    document.getElementById('webhookInput').value = appState.googleSheetWebhook || '';
+  }
+  const el = document.getElementById(id);
+  el.classList.remove('hidden');
+  el.classList.add('flex');
+}
+
+function closeModal(id) {
+  if (isBusy) return;
+  const el = document.getElementById(id);
+  el.classList.add('hidden');
+  el.classList.remove('flex');
+}

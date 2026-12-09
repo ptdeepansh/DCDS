@@ -167,11 +167,9 @@
 
   <!-- 5. MAIN WORKSPACE APPLICATION -->
   <div id="appScreen" class="hidden min-h-screen w-full max-w-full flex-col overflow-x-hidden">
-    <!-- Mobile-First Responsive Header -->
     <header class="w-full bg-royal-900 text-white border-b border-gold-500/30 px-4 sm:px-7 py-3 shadow-md sticky top-0 z-30">
       <div class="w-full flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         
-        <!-- Row 1 on Mobile / Left on Desktop: Brand + User Profile & Logout on Right -->
         <div class="w-full lg:w-auto flex items-center justify-between gap-2 min-w-0">
           <div class="flex items-center gap-2.5 min-w-0">
             <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-royal-800 to-royal-950 border border-gold-500/70 text-gold-400 font-extrabold flex items-center justify-center text-sm sm:text-base shadow shrink-0">
@@ -182,11 +180,11 @@
                 <span class="font-extrabold tracking-tight text-white text-sm sm:text-base truncate">DCDS SheetVault</span>
                 <span id="roleBadge" class="px-2 py-0.5 text-[10px] font-bold tracking-wider rounded-full bg-gold-500/20 text-gold-400 border border-gold-500/40 shrink-0"></span>
               </div>
-              <p class="text-[11px] text-indigo-300/80 hidden sm:block">Enterprise Role-Based Data Governance</p>
+              <p class="text-[11px] text-indigo-300/80 hidden sm:block">Auto-Synced Bidirectional Spreadsheet Governance</p>
             </div>
           </div>
 
-          <!-- Mobile User Info & Logout (Visible < lg) -->
+          <!-- Mobile User Info & Logout -->
           <div class="flex lg:hidden items-center justify-end gap-2 shrink-0">
             <div class="text-right max-w-[115px] sm:max-w-[160px] min-w-0">
               <div id="userNameDisplayMobile" class="text-[11px] font-bold text-white truncate"></div>
@@ -199,7 +197,6 @@
           </div>
         </div>
 
-        <!-- Row 2 on Mobile / Right on Desktop: Responsive Wrapping Action Bar + Desktop Logout -->
         <div class="w-full lg:w-auto lg:ml-auto flex flex-wrap items-center justify-start lg:justify-end gap-2">
           <button id="btnNewSpreadsheet" onclick="openModal('modalNewSpreadsheet')"
             class="hidden flex-1 sm:flex-none text-center px-3 py-2 bg-gold-500 hover:bg-gold-400 text-royal-950 text-xs font-bold rounded-xl shadow-sm transition-all active:scale-95 whitespace-nowrap">
@@ -209,17 +206,18 @@
             class="hidden flex-1 sm:flex-none text-center px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-sm transition-all active:scale-95 whitespace-nowrap">
             + Grant Access
           </button>
-          <button id="btnSyncNow" onclick="syncWithGoogleSheet('push')"
-            class="hidden flex-1 sm:flex-none justify-center px-3 py-2 bg-royal-700 hover:bg-royal-600 text-white border border-indigo-400/30 text-xs font-semibold rounded-xl transition-all active:scale-95 flex items-center gap-1.5 whitespace-nowrap">
+          <button id="btnRefreshSheet" onclick="pullLiveFromSheet()"
+            class="hidden flex-1 sm:flex-none justify-center px-3 py-2 bg-royal-700 hover:bg-royal-600 text-white border border-indigo-400/30 text-xs font-semibold rounded-xl transition-all active:scale-95 flex items-center gap-1.5 whitespace-nowrap"
+            title="Pull direct edits made inside Google Sheets">
             <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
-            <span>Sync to Sheet</span>
+            <span>Refresh Sheet</span>
           </button>
           <button id="btnGoogleSync" onclick="openModal('modalGoogleSync')"
             class="hidden flex-1 sm:flex-none text-center px-3 py-2 bg-royal-800 hover:bg-royal-700 text-gold-400 border border-gold-500/30 text-xs font-semibold rounded-xl transition-all whitespace-nowrap">
             Sheet Config
           </button>
 
-          <!-- Desktop User Profile & Logout Section (Visible >= lg) -->
+          <!-- Desktop User Profile & Logout Section -->
           <div class="hidden lg:flex pl-3.5 ml-1 border-l border-white/15 items-center justify-end gap-3 shrink-0">
             <div class="text-right">
               <div id="userNameDisplay" class="text-xs font-bold text-white leading-tight"></div>
@@ -303,6 +301,7 @@
             </div>
           </div>
 
+          <!-- Append Row Bar: Visible ONLY to Editor, Admin, and Super Admin (Viewers strictly excluded) -->
           <form id="appendRowForm" class="hidden bg-white p-4 rounded-2xl border border-gold-500/30 shadow-xs flex flex-col sm:flex-row sm:items-end gap-3">
             <div id="appendInputsContainer" class="flex-1 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"></div>
             <button type="submit"
@@ -390,12 +389,23 @@
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label class="block text-xs font-bold text-royal-900 mb-1">User Full Name</label>
+          <label class="block text-xs font-bold text-royal-900 mb-1">User Full Name *</label>
           <input id="grantName" type="text" placeholder="e.g. Rahul Singh" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
         </div>
         <div>
-          <label class="block text-xs font-bold text-royal-900 mb-1">Gmail Address (Optional)</label>
+          <label class="block text-xs font-bold text-royal-900 mb-1">Gmail Address (For Login &amp; Email Notice)</label>
           <input id="grantEmail" type="email" placeholder="user@gmail.com" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-royal-900 mb-1">Phone Number (Optional)</label>
+          <input id="grantPhone" type="text" placeholder="+91 98765 43210" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-royal-900 mb-1">Department / Notes (Optional)</label>
+          <input id="grantNotes" type="text" placeholder="e.g. Sales Team" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
         </div>
       </div>
 
@@ -403,8 +413,8 @@
         <label class="block text-xs font-bold text-royal-900 mb-1">Role *</label>
         <select id="grantRole" onchange="toggleScopeFields()" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none">
           <option value="viewer">Viewer (Read-Only assigned range/sheet)</option>
-          <option value="editor">Editor (Read, Append, Share — No Delete)</option>
-          <option id="optAdminRole" value="admin">Admin (Assigned Spreadsheets Only + Delete Rows)</option>
+          <option value="editor">Editor (Read &amp; Append New Rows Only)</option>
+          <option id="optAdminRole" value="admin">Admin (Assigned Spreadsheets Only + Edit/Delete Rows)</option>
         </select>
       </div>
 
@@ -432,11 +442,102 @@
         </div>
       </div>
 
-      <div id="createdCredsBox" class="hidden p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-950 space-y-1"></div>
+      <label class="flex items-center gap-2 text-xs font-semibold text-royal-900 cursor-pointer pt-1">
+        <input id="grantSendEmail" type="checkbox" checked class="accent-royal-900" />
+        <span>Automatically email login credentials &amp; role notice if Gmail is entered</span>
+      </label>
 
       <div class="flex justify-end gap-2 pt-2">
         <button onclick="closeModal('modalGrantAccess')" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-xl hover:bg-slate-50">Close</button>
         <button onclick="submitGrantAccess()" class="px-4 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl">Create User &amp; Grant Access</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT USER DETAILS (Super Admin Only) -->
+  <div id="modalEditUser" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
+    <div class="bg-white border border-gold-500/40 rounded-3xl max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl animate-modal">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-lg font-extrabold text-royal-900">Edit User Details &amp; Access</h3>
+        <button onclick="closeModal('modalEditUser')" class="text-slate-400 hover:text-royal-900 text-lg font-bold">×</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-royal-900 mb-1">User ID (Locked)</label>
+          <input id="editUserId" type="text" readonly class="w-full px-3.5 py-2 border border-gold-500/40 bg-royal-50 font-bold text-royal-900 rounded-xl text-sm cursor-not-allowed" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-royal-900 mb-1">Password *</label>
+          <input id="editUserPassword" type="text" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-royal-900 mb-1">Full Name *</label>
+          <input id="editUserName" type="text" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-royal-900 mb-1">Gmail Address</label>
+          <input id="editUserEmail" type="email" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-royal-900 mb-1">Phone Number</label>
+          <input id="editUserPhone" type="text" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-royal-900 mb-1">Department / Notes</label>
+          <input id="editUserNotes" type="text" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
+        </div>
+      </div>
+
+      <div id="editUserRoleScopeSection" class="space-y-3 border-t border-slate-100 pt-3">
+        <div>
+          <label class="block text-xs font-bold text-royal-900 mb-1">Role *</label>
+          <select id="editUserRole" onchange="toggleEditScopeFields()" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none">
+            <option value="viewer">Viewer (Read-Only)</option>
+            <option value="editor">Editor (Read &amp; Append New Rows Only)</option>
+            <option value="admin">Admin (Assigned Spreadsheets Only + Edit/Delete Rows)</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-royal-900 mb-1">Assigned Spreadsheet(s)</label>
+          <div id="editSsCheckboxes" class="space-y-1.5 max-h-32 overflow-y-auto border border-slate-200 rounded-xl p-3 text-xs bg-ivory"></div>
+        </div>
+
+        <div id="editScopeGranularityBox" class="space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-royal-900 mb-1">Access Granularity</label>
+            <select id="editScopeType" onchange="toggleEditRangeInput()" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none">
+              <option value="spreadsheet">Whole Spreadsheet</option>
+              <option value="sheet">Specific Sheet Tab Only</option>
+              <option value="range">Specific Cell Range (e.g. A1:B5)</option>
+            </select>
+          </div>
+          <div id="editSheetNameWrap" class="hidden">
+            <label class="block text-xs font-bold text-royal-900 mb-1">Sheet Tab Name</label>
+            <input id="editSheetName" type="text" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm" />
+          </div>
+          <div id="editCellRangeWrap" class="hidden">
+            <label class="block text-xs font-bold text-royal-900 mb-1">Cell Range (e.g. A1:B4)</label>
+            <input id="editCellRange" type="text" placeholder="A1:B4" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm uppercase" />
+          </div>
+        </div>
+      </div>
+
+      <label class="flex items-center gap-2 text-xs font-semibold text-royal-900 cursor-pointer pt-1">
+        <input id="editSendEmail" type="checkbox" checked class="accent-royal-900" />
+        <span>Send email notification about updated details/access if Gmail is set</span>
+      </label>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('modalEditUser')" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-xl hover:bg-slate-50">Cancel</button>
+        <button onclick="submitEditUser()" class="px-4 py-2 text-xs font-bold bg-royal-900 text-gold-400 border border-gold-500/40 rounded-xl hover:bg-royal-800">Save User Details</button>
       </div>
     </div>
   </div>
@@ -449,7 +550,7 @@
         <button onclick="closeModal('modalGoogleSync')" class="text-slate-400 hover:text-royal-900 text-lg font-bold">×</button>
       </div>
       <p class="text-xs text-slate-600 leading-relaxed">
-        Connect your <strong>DCDS SheetVault Master Database</strong> Google Apps Script Web App URL below. Every row, column, and user credential syncs automatically, or you can manually Push/Pull anytime:
+        Every row addition, cell edit, deletion, and user change <strong>auto-syncs immediately</strong> with your Google Sheet. If you edit cells directly inside Google Sheets, click <strong>Pull from Sheet</strong> (or wait ~12 seconds) to sync them back here:
       </p>
       <input id="webhookInput" type="url" placeholder="https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs focus:border-royal-700 outline-none" />
       <div class="flex flex-wrap items-center justify-between gap-2 pt-2">

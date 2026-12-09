@@ -1,0 +1,13 @@
+{
+  "name": "dcds-rbac-spreadsheet-db",
+  "version": "1.0.0",
+  "description": "Digital Cielo Data System - Role-Based Spreadsheet Database",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2"
+  }
+}

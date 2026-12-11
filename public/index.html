@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
-  <title>DCDS SheetVault  Role-Based Spreadsheet Database</title>
+  <title>DCDS SheetVault — Role-Based Spreadsheet Database</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -41,7 +41,7 @@
 <body class="min-h-screen flex flex-col font-sans overflow-x-hidden selection:bg-gold-500 selection:text-royal-950">
 
   <!-- 1. INITIAL RENDER / SERVER BOOT SCREEN -->
-  <div id="renderBootScreen" class="fixed inset-0 z-50 royal-hero-bg flex flex-col items-center justify-between p-6 text-white transition-opacity duration-500">
+  <div id="renderBootScreen" class="fixed inset-0 z-50 royal-hero-bg flex flex-col items-center justify-between p-6 text-white transition-opacity duration-500 no-print">
     <div class="w-full max-w-md flex justify-between items-center text-[11px] tracking-widest uppercase text-indigo-300/70">
       <span>DCDS SheetVault Core</span>
       <span class="flex items-center gap-1.5">
@@ -68,7 +68,7 @@
       </div>
 
       <p id="bootSlowHint" class="hidden text-[11px] text-gold-400/90 bg-white/5 border border-gold-500/20 px-3.5 py-2 rounded-lg">
-        Cloud instance is waking up from sleep mode  this usually takes 15–30 seconds.
+        Cloud instance is waking up from sleep mode — this usually takes 15–30 seconds.
       </p>
     </div>
 
@@ -81,13 +81,13 @@
   </div>
 
   <!-- 2. ACTION LOADING OVERLAY WITH PROGRESS BAR -->
-  <div id="actionLoader" class="fixed inset-0 z-50 bg-royal-950/65 backdrop-blur-xs hidden items-center justify-center p-4">
+  <div id="actionLoader" class="fixed inset-0 z-50 bg-royal-950/65 backdrop-blur-xs hidden items-center justify-center p-4 no-print">
     <div class="bg-royal-900 border border-gold-500/40 text-white px-6 py-5 rounded-2xl shadow-2xl w-full max-w-sm space-y-3.5 animate-modal">
       <div class="flex items-center gap-3.5">
         <div class="w-6 h-6 border-2 border-gold-400 border-t-transparent rounded-full animate-spin shrink-0"></div>
         <div class="min-w-0">
           <div id="actionLoaderTitle" class="text-xs font-bold tracking-wide text-gold-400 uppercase">Processing</div>
-          <div id="actionLoaderSub" class="text-xs text-indigo-200">Please wait  syncing with master spreadsheet...</div>
+          <div id="actionLoaderSub" class="text-xs text-indigo-200">Please wait — syncing with master spreadsheet...</div>
         </div>
       </div>
       <div class="w-full h-1.5 bg-royal-800 rounded-full overflow-hidden border border-white/10">
@@ -101,10 +101,10 @@
   </div>
 
   <!-- 3. TOAST NOTIFICATION BANNER -->
-  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 pointer-events-none"></div>
+  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 pointer-events-none no-print"></div>
 
   <!-- 4. ROYAL LOGIN SCREEN -->
-  <div id="loginScreen" class="hidden min-h-screen flex-col justify-between royal-hero-bg text-white">
+  <div id="loginScreen" class="hidden min-h-screen flex-col justify-between royal-hero-bg text-white no-print">
     <div class="flex-1 flex items-center justify-center p-4">
       <div class="w-full max-w-md animate-fade-up">
         <div class="bg-white/95 backdrop-blur-md text-royal-950 border border-gold-500/40 rounded-3xl shadow-2xl overflow-hidden">
@@ -166,7 +166,7 @@
   </div>
 
   <!-- 5. MAIN WORKSPACE APPLICATION -->
-  <div id="appScreen" class="hidden min-h-screen w-full max-w-full flex-col overflow-x-hidden">
+  <div id="appScreen" class="hidden min-h-screen w-full max-w-full flex-col overflow-x-hidden no-print">
     <header class="w-full bg-royal-900 text-white border-b border-gold-500/30 px-4 sm:px-7 py-3 shadow-md sticky top-0 z-30">
       <div class="w-full flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         
@@ -205,6 +205,10 @@
           <button id="btnGrantAccess" onclick="openGrantModal()"
             class="hidden flex-1 sm:flex-none text-center px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-sm transition-all active:scale-95 whitespace-nowrap">
             + Grant Access
+          </button>
+          <button id="btnPrintSheet" onclick="openPrintModal()"
+            class="hidden flex-1 sm:flex-none text-center px-3 py-2 bg-white text-royal-900 hover:bg-gold-100 border border-gold-500/50 text-xs font-bold rounded-xl shadow-sm transition-all active:scale-95 whitespace-nowrap">
+            Print / PDF
           </button>
           <button id="btnRefreshSheet" onclick="pullLiveFromSheet()"
             class="hidden flex-1 sm:flex-none justify-center px-3 py-2 bg-royal-700 hover:bg-royal-600 text-white border border-indigo-400/30 text-xs font-semibold rounded-xl transition-all active:scale-95 flex items-center gap-1.5 whitespace-nowrap"
@@ -292,13 +296,37 @@
             </div>
           </div>
 
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-2.5">
+          <!-- Sheet Tabs -->
+          <div class="flex items-center justify-between gap-3 border-b border-slate-200 pb-2.5">
             <div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0" id="sheetTabs"></div>
-            <div class="relative w-full sm:w-64">
-              <input id="gridSearchInput" type="text" oninput="renderActiveSpreadsheet()" placeholder="Filter rows in sheet..."
-                class="w-full pl-3.5 pr-8 py-2 sm:py-1.5 bg-white border border-slate-300 rounded-xl text-xs focus:border-royal-700 focus:ring-2 focus:ring-gold-500/30 outline-none" />
-              <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">⌕</span>
+          </div>
+
+          <!-- Smart Search (Name / Phone Number) & Dynamic Column Filter Bar (Within Opened Sheet Tab) -->
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+              <!-- Search by Name or Phone Number -->
+              <div class="relative flex-1">
+                <input id="gridSearchInput" type="text" oninput="renderActiveSpreadsheet()"
+                  placeholder="Search by Name or Phone Number (or both) in this tab..."
+                  class="w-full pl-3.5 pr-9 py-2 bg-ivory border border-slate-300 rounded-xl text-xs text-royal-950 focus:border-royal-700 focus:ring-2 focus:ring-gold-500/30 outline-none" />
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">⌕</span>
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="toggleColumnFilterPanel()"
+                  class="px-3.5 py-2 bg-royal-50 hover:bg-royal-100 text-royal-900 border border-royal-700/20 rounded-xl text-xs font-bold transition flex items-center gap-1.5">
+                  <span>Filter Columns</span>
+                  <span id="activeFilterCountBadge" class="hidden px-1.5 py-0.2 rounded-full bg-royal-900 text-gold-400 text-[10px]">0</span>
+                </button>
+                <button type="button" id="btnResetFilters" onclick="resetAllFilters()"
+                  class="hidden px-3 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl text-xs font-bold transition">
+                  Clear Filters
+                </button>
+              </div>
             </div>
+
+            <!-- Dynamic Per-Column Filter Inputs (e.g., Occupation, City, Availability, etc.) -->
+            <div id="columnFiltersContainer" class="hidden pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5"></div>
           </div>
 
           <!-- Append Row Bar: Visible ONLY to Editor, Admin, and Super Admin (Viewers strictly excluded) -->
@@ -323,7 +351,7 @@
     </div>
 
     <footer class="bg-white border-t border-slate-200 px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left text-xs text-slate-500">
-      <span>DCDS SheetVault  Role-Based Spreadsheet Database System</span>
+      <span>DCDS SheetVault — Role-Based Spreadsheet Database System</span>
       <span>
         Developed and managed by
         <a href="https://digitalcielo.com" target="_blank" rel="noopener noreferrer"
@@ -334,8 +362,13 @@
     </footer>
   </div>
 
+  <!-- ===================================================================== -->
+  <!-- DEDICATED PRINT OUTPUT CONTAINER (Visible ONLY when printing)         -->
+  <!-- ===================================================================== -->
+  <div id="printOutputArea" class="hidden print-only"></div>
+
   <!-- MODAL: CREATE NEW SPREADSHEET -->
-  <div id="modalNewSpreadsheet" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
+  <div id="modalNewSpreadsheet" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50 no-print">
     <div class="bg-white border border-gold-500/40 rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl animate-modal">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <h3 class="text-lg font-extrabold text-royal-900">Create New Spreadsheet</h3>
@@ -359,7 +392,7 @@
       </div>
       <div id="newSsCustomColsWrap" class="hidden">
         <label id="newSsCustomColsLabel" class="block text-xs font-bold text-royal-900 mb-1">Extra Columns (Comma-separated)</label>
-        <input id="newSsExtraCols" type="text" placeholder="e.g. Area, Availability" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
+        <input id="newSsExtraCols" type="text" placeholder="e.g. Occupation, Area, Availability" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none" />
       </div>
       <div class="flex justify-end gap-2 pt-2">
         <button onclick="closeModal('modalNewSpreadsheet')" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-xl hover:bg-slate-50">Cancel</button>
@@ -369,7 +402,7 @@
   </div>
 
   <!-- MODAL: GRANT ACCESS & AUTO-ID GENERATOR -->
-  <div id="modalGrantAccess" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
+  <div id="modalGrantAccess" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50 no-print">
     <div class="bg-white border border-gold-500/40 rounded-3xl max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl animate-modal">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <h3 class="text-lg font-extrabold text-royal-900">Grant Access / Generate DCDS ID</h3>
@@ -418,6 +451,14 @@
         </select>
       </div>
 
+      <!-- Super Admin Option: Grant Print Access when creating an Admin -->
+      <div id="grantAdminPrintWrap" class="hidden p-3 bg-royal-50 border border-royal-700/15 rounded-xl">
+        <label class="flex items-center gap-2 text-xs font-bold text-royal-900 cursor-pointer">
+          <input id="grantCanPrint" type="checkbox" class="accent-royal-900" />
+          <span>Grant Print / PDF Export Permission to this Admin</span>
+        </label>
+      </div>
+
       <div>
         <label class="block text-xs font-bold text-royal-900 mb-1">Select Spreadsheet(s) to Grant Access *</label>
         <div id="grantSsCheckboxes" class="space-y-1.5 max-h-32 overflow-y-auto border border-slate-200 rounded-xl p-3 text-xs bg-ivory"></div>
@@ -454,8 +495,8 @@
     </div>
   </div>
 
-  <!-- MODAL: EDIT USER DETAILS (Super Admin Only) -->
-  <div id="modalEditUser" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
+  <!-- MODAL: EDIT USER DETAILS (Super Admin Only — Includes Admin Print Toggle) -->
+  <div id="modalEditUser" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50 no-print">
     <div class="bg-white border border-gold-500/40 rounded-3xl max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl animate-modal">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <h3 class="text-lg font-extrabold text-royal-900">Edit User Details &amp; Access</h3>
@@ -505,6 +546,14 @@
           </select>
         </div>
 
+        <!-- Super Admin Option: Toggle Print Access for Admin -->
+        <div id="editAdminPrintWrap" class="hidden p-3 bg-royal-50 border border-royal-700/15 rounded-xl">
+          <label class="flex items-center gap-2 text-xs font-bold text-royal-900 cursor-pointer">
+            <input id="editCanPrint" type="checkbox" class="accent-royal-900" />
+            <span>Grant Print / PDF Export Permission to this Admin</span>
+          </label>
+        </div>
+
         <div>
           <label class="block text-xs font-bold text-royal-900 mb-1">Assigned Spreadsheet(s)</label>
           <div id="editSsCheckboxes" class="space-y-1.5 max-h-32 overflow-y-auto border border-slate-200 rounded-xl p-3 text-xs bg-ivory"></div>
@@ -542,11 +591,63 @@
     </div>
   </div>
 
+  <!-- MODAL: SELECTIVE PRINT BUILDER (Super Admin & Permitted Admins Only) -->
+  <div id="modalPrintBuilder" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50 no-print">
+    <div class="bg-white border border-gold-500/40 rounded-3xl max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl animate-modal">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-lg font-extrabold text-royal-900">Print / Export Sheet Selection</h3>
+        <button onclick="closeModal('modalPrintBuilder')" class="text-slate-400 hover:text-royal-900 text-lg font-bold">×</button>
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-royal-900 mb-1">1. Which Sheet Tab(s) to Print?</label>
+        <select id="printTabScope" onchange="populatePrintColumns()" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none">
+          <option value="current">Currently Opened Tab Only</option>
+          <option value="all_tabs">All Tabs in Current Spreadsheet</option>
+        </select>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="block text-xs font-bold text-royal-900">2. Select Specific Columns to Include *</label>
+          <button type="button" onclick="toggleAllPrintCols(true)" class="text-[11px] font-bold text-royal-700 hover:text-gold-600">Select All</button>
+        </div>
+        <div id="printColsCheckboxes" class="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto border border-slate-200 rounded-xl p-3 text-xs bg-ivory"></div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-royal-900 mb-1">3. Row / Cell Range Selection *</label>
+        <select id="printRowMode" onchange="togglePrintRangeInput()" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:border-royal-700 outline-none">
+          <option value="filtered">Current Search / Filtered Rows (Recommended)</option>
+          <option value="all_rows">All Rows in Selected Tab(s)</option>
+          <option value="row_range">Specific Row Numbers (e.g. 1-10 or 1,3,5)</option>
+          <option value="cell_range">Specific Cell Range (e.g. A1:C10)</option>
+        </select>
+      </div>
+
+      <div id="printCustomRangeWrap" class="hidden">
+        <label id="printCustomRangeLabel" class="block text-xs font-bold text-royal-900 mb-1">Enter Row Range</label>
+        <input id="printCustomRangeInput" type="text" placeholder="e.g. 1-10" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm uppercase focus:border-royal-700 outline-none" />
+      </div>
+
+      <div class="p-3 rounded-xl bg-royal-50 border border-royal-700/15 text-[11px] text-royal-900">
+        Includes official <strong>DCDS SheetVault • Digital Cielo</strong> letterhead with spreadsheet name, date/time, and your user ID.
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('modalPrintBuilder')" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-xl hover:bg-slate-50">Cancel</button>
+        <button onclick="executeSelectivePrint()" class="px-5 py-2 text-xs font-bold bg-royal-900 text-gold-400 border border-gold-500/40 rounded-xl hover:bg-royal-800">
+          Generate Print View
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: GOOGLE SHEETS SYNC -->
-  <div id="modalGoogleSync" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
+  <div id="modalGoogleSync" class="fixed inset-0 bg-royal-950/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50 no-print">
     <div class="bg-white border border-gold-500/40 rounded-3xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl animate-modal">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="text-lg font-extrabold text-royal-900">DCDS SheetVault  Google Sheets Sync</h3>
+        <h3 class="text-lg font-extrabold text-royal-900">DCDS SheetVault — Google Sheets Sync</h3>
         <button onclick="closeModal('modalGoogleSync')" class="text-slate-400 hover:text-royal-900 text-lg font-bold">×</button>
       </div>
       <p class="text-xs text-slate-600 leading-relaxed">

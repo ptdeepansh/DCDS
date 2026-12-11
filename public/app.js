@@ -3,6 +3,8 @@ let activeSsId = null;
 let activeSheetName = null;
 let isBusy = false;
 let progressTimer = null;
+let columnFilters = {}; // { colIndex: "filterText" }
+let filterPanelOpen = false;
 
 function setControlsDisabled(disabled) {
   document.querySelectorAll('button').forEach((btn) => {
@@ -110,6 +112,7 @@ function resetGrantModalFields() {
   document.getElementById('grantNotes').value = '';
   document.getElementById('grantPassword').value = 'dcds@2026';
   document.getElementById('grantRole').value = 'viewer';
+  document.getElementById('grantCanPrint').checked = false;
   document.getElementById('grantScopeType').value = 'spreadsheet';
   document.getElementById('grantSheetName').value = 'Sheet1';
   document.getElementById('grantCellRange').value = '';
@@ -152,7 +155,7 @@ function resetGrantModalFields() {
   dismissBootScreen(true);
 })();
 
-// --- Auto-poll Google Sheet every 25s while tab is visible so direct sheet edits appear automatically ---
+// --- Auto-poll Google Sheet every 25s while tab is visible ---
 setInterval(async () => {
   if (appState && !isBusy && document.visibilityState === 'visible') {
     const uid = localStorage.getItem('dcds_user_id');
@@ -234,6 +237,7 @@ function logout() {
   if (isBusy) return;
   localStorage.removeItem('dcds_user_id');
   appState = null;
+  columnFilters = {};
   document.getElementById('loginIdentifier').value = '';
   document.getElementById('loginPassword').value = '';
   document.getElementById('appScreen').classList.add('hidden');
@@ -241,6 +245,14 @@ function logout() {
   const login = document.getElementById('loginScreen');
   login.classList.remove('hidden');
   login.classList.add('flex');
+}
+
+function canCurrentUserPrint() {
+  const u = appState?.currentUser;
+  if (!u) return false;
+  if (u.role === 'super_admin') return true;
+  if (u.role === 'admin' && Boolean(u.canPrint)) return true;
+  return false;
 }
 
 function renderApp() {
@@ -264,8 +276,8 @@ function renderApp() {
   document.getElementById('btnNewSpreadsheet').classList.toggle('hidden', !isSuperAdmin);
   document.getElementById('btnGoogleSync').classList.toggle('hidden', !isSuperAdmin);
   document.getElementById('btnRefreshSheet').classList.toggle('hidden', !appState.isSynced);
-  // ONLY Super Admin and Admin can grant access; Editors and Viewers cannot
   document.getElementById('btnGrantAccess').classList.toggle('hidden', !isAdminOrSuper);
+  document.getElementById('btnPrintSheet').classList.toggle('hidden', !(canCurrentUserPrint() && appState.spreadsheets.length > 0));
   document.getElementById('superAdminStructureControls').classList.toggle('hidden', !isSuperAdmin);
 
   // Users & Access Control sidebar panel: ONLY visible to Admin & Super Admin
@@ -289,6 +301,11 @@ function renderApp() {
           </div>
           ${u.email ? `<div class="text-[11px] text-slate-500 truncate">${u.email}</div>` : ''}
           ${u.phone ? `<div class="text-[11px] text-slate-500 truncate">${u.phone}</div>` : ''}
+          ${u.role === 'admin' ? `
+            <div class="text-[10px] font-bold ${u.canPrint ? 'text-emerald-700' : 'text-slate-400'}">
+              Print Access: ${u.canPrint ? 'ENABLED' : 'DISABLED'}
+            </div>
+          ` : ''}
           <div class="text-[11px] text-slate-600 bg-white px-2.5 py-1 rounded-lg border border-slate-200 flex items-center justify-between">
             <span>Pass: <strong class="text-royal-900">${u.password || '••••••'}</strong></span>
           </div>
@@ -300,13 +317,13 @@ function renderApp() {
               </button>
             ` : ''}
             ${canChangePass ? `
-              <button onclick="promptChangePassword('${u.id}', '${u.name.replace(/'/g, "\'")}')"
+              <button onclick="promptChangePassword('${u.id}', '${u.name.replace(/'/g, "'")}')"
                 class="flex-1 px-2 py-1 bg-gold-100 text-royal-900 border border-gold-500/40 hover:bg-gold-500 hover:text-royal-950 rounded-lg text-[11px] font-bold transition">
                 Pass
               </button>
             ` : ''}
             ${canRevokeTarget ? `
-              <button onclick="revokeUserAccess('${u.id}', '${u.name.replace(/'/g, "\'")}')"
+              <button onclick="revokeUserAccess('${u.id}', '${u.name.replace(/'/g, "'")}')"
                 class="px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-600 hover:text-white rounded-lg text-[11px] font-bold transition">
                 Revoke
               </button>
@@ -360,8 +377,85 @@ function selectSpreadsheet(id) {
   if (isBusy) return;
   activeSsId = id;
   activeSheetName = null;
+  columnFilters = {};
   document.getElementById('gridSearchInput').value = '';
   renderApp();
+}
+
+function switchSheetTab(sheetName) {
+  if (isBusy) return;
+  activeSheetName = sheetName;
+  columnFilters = {};
+  document.getElementById('gridSearchInput').value = '';
+  renderActiveSpreadsheet();
+}
+
+// --- Smart Search (Name / Phone Number) & Per-Column Filtering (Within Opened Sheet Tab Only) ---
+function toggleColumnFilterPanel() {
+  filterPanelOpen = !filterPanelOpen;
+  document.getElementById('columnFiltersContainer').classList.toggle('hidden', !filterPanelOpen);
+}
+
+function setColumnFilter(colIdx, value) {
+  const clean = String(value || '').trim();
+  if (clean) {
+    columnFilters[colIdx] = clean;
+  } else {
+    delete columnFilters[colIdx];
+  }
+  renderActiveSpreadsheet();
+}
+
+function resetAllFilters() {
+  columnFilters = {};
+  document.getElementById('gridSearchInput').value = '';
+  renderActiveSpreadsheet();
+}
+
+function getFilteredRowsForSheet(sheet) {
+  const rawQuery = (document.getElementById('gridSearchInput').value || '').trim().toLowerCase();
+  const normalizedPhoneQuery = rawQuery.replace(/[\s\-()+]/g, '');
+
+  // Identify Name & Phone columns (plus search across visible cells)
+  const namePhoneIndices = [];
+  sheet.columns.forEach((col, idx) => {
+    const cLower = col.toLowerCase();
+    if (cLower.includes('name') || cLower.includes('phone') || cLower.includes('mobile') || cLower.includes('contact')) {
+      namePhoneIndices.push(idx);
+    }
+  });
+  const searchCols = namePhoneIndices.length ? namePhoneIndices : sheet.columns.map((_, i) => i);
+
+  return sheet.rows
+    .map((row, originalIndex) => ({ row, originalIndex }))
+    .filter(({ row }) => {
+      // 1. Name / Phone Number search within opened tab
+      if (rawQuery) {
+        const matchesSearch = searchCols.some((cIdx) => {
+          const val = String(row[cIdx] || '');
+          if (val === '🔒 [RESTRICTED]') return false;
+          const lowerVal = val.toLowerCase();
+          if (lowerVal.includes(rawQuery)) return true;
+          if (normalizedPhoneQuery.length >= 3) {
+            const strippedVal = val.replace(/[\s\-()+]/g, '').toLowerCase();
+            if (strippedVal.includes(normalizedPhoneQuery)) return true;
+          }
+          return false;
+        });
+        if (!matchesSearch) return false;
+      }
+
+      // 2. Per-column filters (e.g. Occupation, City, Availability, etc.)
+      for (const [colIdxStr, filterVal] of Object.entries(columnFilters)) {
+        const cIdx = parseInt(colIdxStr, 10);
+        const cellVal = String(row[cIdx] || '');
+        if (cellVal === '🔒 [RESTRICTED]') return false;
+        if (!cellVal.toLowerCase().includes(filterVal.toLowerCase())) {
+          return false;
+        }
+      }
+      return true;
+    });
 }
 
 function renderActiveSpreadsheet() {
@@ -373,7 +467,9 @@ function renderActiveSpreadsheet() {
   document.getElementById('ssDesc').textContent = ss.description || '';
 
   let scopeMsg = 'Super Admin • Full Control & Auto-Sync Active';
-  if (user.role === 'admin') scopeMsg = 'Admin Access • Assigned Spreadsheets Only • Edit/Delete Rows & Create Editors/Viewers';
+  if (user.role === 'admin') {
+    scopeMsg = `Admin Access • Assigned Spreadsheets Only • Edit/Delete Rows & Create Editors/Viewers${user.canPrint ? ' • Print Enabled' : ''}`;
+  }
   if (user.role === 'editor') scopeMsg = `Editor Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • View & Append New Rows Only`;
   if (user.role === 'viewer') scopeMsg = `Viewer Access (${user.scope?.type === 'range' ? 'Range ' + user.scope.cellRange : user.scope?.type}) • Strict Read-Only`;
   document.getElementById('scopeBanner').textContent = scopeMsg;
@@ -383,7 +479,7 @@ function renderActiveSpreadsheet() {
   }
 
   document.getElementById('sheetTabs').innerHTML = ss.sheets.map(sh => `
-    <button onclick="if(!isBusy){ activeSheetName='${sh.name}'; renderActiveSpreadsheet(); }"
+    <button onclick="switchSheetTab('${sh.name}')"
       class="px-4 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
         sh.name === activeSheetName
           ? 'bg-royal-900 text-gold-400 border border-gold-500/40 shadow-xs'
@@ -394,13 +490,47 @@ function renderActiveSpreadsheet() {
   `).join('');
 
   const sheet = ss.sheets.find(sh => sh.name === activeSheetName);
-  document.getElementById('rowCountBadge').textContent = `${sheet.rows.length} record(s)`;
+
+  // Build dynamic per-column filter inputs with autocomplete suggestions from unique values in this tab
+  const filterContainer = document.getElementById('columnFiltersContainer');
+  filterContainer.innerHTML = sheet.columns.map((col, idx) => {
+    const uniqueVals = [...new Set(
+      sheet.rows
+        .map(r => String(r[idx] || '').trim())
+        .filter(v => v && v !== '🔒 [RESTRICTED]')
+    )].slice(0, 40);
+
+    const listId = `colFilterList_${idx}`;
+    const currentVal = columnFilters[idx] || '';
+    return `
+      <div>
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-royal-800 mb-1">Filter ${col}</label>
+        <input type="text" list="${listId}" value="${currentVal.replace(/"/g, '&quot;')}"
+          oninput="setColumnFilter(${idx}, this.value)"
+          placeholder="Any ${col}..."
+          class="w-full px-3 py-1.5 bg-ivory border border-slate-300 rounded-xl text-xs text-royal-950 focus:border-royal-700 outline-none" />
+        <datalist id="${listId}">
+          ${uniqueVals.map(v => `<option value="${v.replace(/"/g, '&quot;')}"></option>`).join('')}
+        </datalist>
+      </div>
+    `;
+  }).join('');
+
+  const activeFilterCount = Object.keys(columnFilters).length;
+  const hasAnyFilter = activeFilterCount > 0 || Boolean((document.getElementById('gridSearchInput').value || '').trim());
+  const countBadge = document.getElementById('activeFilterCountBadge');
+  countBadge.textContent = activeFilterCount;
+  countBadge.classList.toggle('hidden', activeFilterCount === 0);
+  document.getElementById('btnResetFilters').classList.toggle('hidden', !hasAnyFilter);
+
+  const filteredRows = getFilteredRowsForSheet(sheet);
+  document.getElementById('rowCountBadge').textContent = hasAnyFilter
+    ? `${filteredRows.length} of ${sheet.rows.length} record(s)`
+    : `${sheet.rows.length} record(s)`;
 
   const isSuperAdmin = user.role === 'super_admin';
   const isAdminOrSuper = user.role === 'admin' || isSuperAdmin;
-  // Append allowed for Editor, Admin, and Super Admin (Viewer cannot append)
   const canAppend = user.role === 'editor' || isAdminOrSuper;
-  // Inline cell editing allowed ONLY for Admin & Super Admin (Editor can ONLY append new rows)
   const canEditExistingCells = isAdminOrSuper;
   const canDelete = isAdminOrSuper;
 
@@ -428,8 +558,8 @@ function renderActiveSpreadsheet() {
             <span><span class="text-gold-400 font-bold mr-1.5">${colLetter(i)}</span> ${c}</span>
             ${isSuperAdmin ? `
               <span class="inline-flex items-center gap-1">
-                <button onclick="promptRenameColumn(${i}, '${c.replace(/'/g, "\'")}')" title="Rename Column" class="text-indigo-200 hover:text-gold-400 text-xs px-1 transition">✎</button>
-                <button onclick="removeColumn(${i}, '${c.replace(/'/g, "\'")}')" title="Remove Column" class="text-indigo-200 hover:text-red-400 text-xs font-bold px-1 transition">×</button>
+                <button onclick="promptRenameColumn(${i}, '${c.replace(/'/g, "'")}')" title="Rename Column" class="text-indigo-200 hover:text-gold-400 text-xs px-1 transition">✎</button>
+                <button onclick="removeColumn(${i}, '${c.replace(/'/g, "'")}')" title="Remove Column" class="text-indigo-200 hover:text-red-400 text-xs font-bold px-1 transition">×</button>
               </span>
             ` : ''}
           </div>
@@ -439,13 +569,7 @@ function renderActiveSpreadsheet() {
     </tr>
   `;
 
-  const query = (document.getElementById('gridSearchInput').value || '').trim().toLowerCase();
   const bounds = sheet._rangeBounds || null;
-
-  const filteredRows = sheet.rows
-    .map((row, originalIndex) => ({ row, originalIndex }))
-    .filter(({ row }) => !query || row.some(cell => String(cell).toLowerCase().includes(query)));
-
   document.getElementById('gridBody').innerHTML = filteredRows.map(({ row, originalIndex: rIdx }) => {
     const cellsHtml = row.map((val, cIdx) => {
       const isRestricted = val === '🔒 [RESTRICTED]';
@@ -476,7 +600,203 @@ function renderActiveSpreadsheet() {
           </td>` : ''}
       </tr>
     `;
-  }).join('') || `<tr><td colspan="${sheet.columns.length + 2}" class="text-center py-10 text-xs text-slate-400">No matching records in this sheet.</td></tr>`;
+  }).join('') || `<tr><td colspan="${sheet.columns.length + 2}" class="text-center py-10 text-xs text-slate-400">No matching records in this sheet tab.</td></tr>`;
+}
+
+// =========================================================================
+// SELECTIVE PRINT / PDF EXPORT BUILDER (Super Admin & Permitted Admins Only)
+// =========================================================================
+function openPrintModal() {
+  if (isBusy) return;
+  if (!canCurrentUserPrint()) {
+    return showToast('Print permission is restricted. Ask Super Admin to enable Print Access for your Admin account.', 'error');
+  }
+  const ss = appState.spreadsheets.find(s => s.id === activeSsId);
+  if (!ss) return;
+
+  document.getElementById('printTabScope').value = 'current';
+  document.getElementById('printRowMode').value = 'filtered';
+  document.getElementById('printCustomRangeInput').value = '';
+  togglePrintRangeInput();
+  populatePrintColumns();
+  openModal('modalPrintBuilder');
+}
+
+function populatePrintColumns() {
+  const ss = appState.spreadsheets.find(s => s.id === activeSsId);
+  if (!ss) return;
+  const sheet = ss.sheets.find(sh => sh.name === activeSheetName) || ss.sheets[0];
+  const colLetter = (i) => String.fromCharCode(65 + i);
+
+  document.getElementById('printColsCheckboxes').innerHTML = sheet.columns.map((col, idx) => `
+    <label class="flex items-center gap-2 cursor-pointer py-0.5">
+      <input type="checkbox" value="${idx}" class="print-col-cb accent-royal-900" checked />
+      <span class="font-medium text-royal-900 truncate"><strong>${colLetter(idx)}:</strong> ${col}</span>
+    </label>
+  `).join('');
+}
+
+function toggleAllPrintCols(checked) {
+  document.querySelectorAll('.print-col-cb').forEach(cb => { cb.checked = checked; });
+}
+
+function togglePrintRangeInput() {
+  const mode = document.getElementById('printRowMode').value;
+  const wrap = document.getElementById('printCustomRangeWrap');
+  const label = document.getElementById('printCustomRangeLabel');
+  const inp = document.getElementById('printCustomRangeInput');
+
+  if (mode === 'row_range') {
+    wrap.classList.remove('hidden');
+    label.textContent = 'Row Numbers (e.g. 1-15 or 1,3,5-8)';
+    inp.placeholder = '1-15';
+  } else if (mode === 'cell_range') {
+    wrap.classList.remove('hidden');
+    label.textContent = 'Excel Cell Range (e.g. A1:C10)';
+    inp.placeholder = 'A1:C10';
+  } else {
+    wrap.classList.add('hidden');
+  }
+}
+
+function parseRowSelection(spec, totalRows) {
+  const indices = new Set();
+  String(spec || '').split(',').forEach(part => {
+    const clean = part.trim();
+    if (!clean) return;
+    if (clean.includes('-')) {
+      const [a, b] = clean.split('-').map(n => parseInt(n.trim(), 10));
+      if (!isNaN(a) && !isNaN(b)) {
+        const start = Math.max(1, Math.min(a, b));
+        const end = Math.min(totalRows, Math.max(a, b));
+        for (let i = start; i <= end; i++) indices.add(i - 1);
+      }
+    } else {
+      const single = parseInt(clean, 10);
+      if (!isNaN(single) && single >= 1 && single <= totalRows) {
+        indices.add(single - 1);
+      }
+    }
+  });
+  return [...indices].sort((a, b) => a - b);
+}
+
+function parseCellRangeClient(rangeStr) {
+  if (!rangeStr || !rangeStr.includes(':')) return null;
+  const [start, end] = rangeStr.trim().toUpperCase().split(':');
+  const colToIdx = (colStr) => {
+    let idx = 0;
+    for (let i = 0; i < colStr.length; i++) idx = idx * 26 + (colStr.charCodeAt(i) - 64);
+    return idx - 1;
+  };
+  const sMatch = start.match(/^([A-Z]+)(\d+)$/);
+  const eMatch = end.match(/^([A-Z]+)(\d+)$/);
+  if (!sMatch || !eMatch) return null;
+  return {
+    c1: Math.min(colToIdx(sMatch[1]), colToIdx(eMatch[1])),
+    r1: Math.min(parseInt(sMatch[2], 10) - 1, parseInt(eMatch[2], 10) - 1),
+    c2: Math.max(colToIdx(sMatch[1]), colToIdx(eMatch[1])),
+    r2: Math.max(parseInt(sMatch[2], 10) - 1, parseInt(eMatch[2], 10) - 1)
+  };
+}
+
+function executeSelectivePrint() {
+  if (!canCurrentUserPrint()) return;
+  const ss = appState.spreadsheets.find(s => s.id === activeSsId);
+  if (!ss) return;
+
+  const tabScope = document.getElementById('printTabScope').value;
+  const rowMode = document.getElementById('printRowMode').value;
+  const customRangeRaw = document.getElementById('printCustomRangeInput').value.trim();
+
+  let selectedColIndices = [...document.querySelectorAll('.print-col-cb:checked')].map(cb => parseInt(cb.value, 10));
+  if (rowMode !== 'cell_range' && !selectedColIndices.length) {
+    return showToast('Select at least one column to print.', 'error');
+  }
+
+  let cellBounds = null;
+  if (rowMode === 'cell_range') {
+    cellBounds = parseCellRangeClient(customRangeRaw);
+    if (!cellBounds) {
+      return showToast('Enter a valid cell range like A1:C10.', 'error');
+    }
+  }
+
+  const targetSheets = tabScope === 'all_tabs'
+    ? ss.sheets
+    : [ss.sheets.find(sh => sh.name === activeSheetName) || ss.sheets[0]];
+
+  const user = appState.currentUser;
+  const nowStr = new Date().toLocaleString();
+
+  const tablesHtml = targetSheets.map(sh => {
+    let colsToRender = cellBounds
+      ? sh.columns.map((_, i) => i).filter(i => i >= cellBounds.c1 && i <= cellBounds.c2)
+      : selectedColIndices.filter(i => i < sh.columns.length);
+
+    if (!colsToRender.length) colsToRender = sh.columns.map((_, i) => i);
+
+    let rowsToRender = [];
+    if (rowMode === 'filtered' && sh.name === activeSheetName) {
+      rowsToRender = getFilteredRowsForSheet(sh);
+    } else if (rowMode === 'row_range') {
+      const picked = parseRowSelection(customRangeRaw, sh.rows.length);
+      rowsToRender = picked.map(idx => ({ row: sh.rows[idx], originalIndex: idx }));
+    } else if (rowMode === 'cell_range' && cellBounds) {
+      for (let r = cellBounds.r1; r <= Math.min(cellBounds.r2, sh.rows.length - 1); r++) {
+        if (r >= 0) rowsToRender.push({ row: sh.rows[r], originalIndex: r });
+      }
+    } else {
+      rowsToRender = sh.rows.map((row, originalIndex) => ({ row, originalIndex }));
+    }
+
+    return `
+      <div style="margin-bottom:22px;">
+        <div style="font-weight:700;font-size:13px;color:#16123B;margin-bottom:6px;">
+          Sheet Tab: ${sh.name} (${rowsToRender.length} record${rowsToRender.length === 1 ? '' : 's'})
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:42px;">#</th>
+              ${colsToRender.map(cIdx => `<th>${sh.columns[cIdx]}</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsToRender.map(({ row, originalIndex }) => `
+              <tr>
+                <td>${originalIndex + 1}</td>
+                ${colsToRender.map(cIdx => `<td>${row[cIdx] !== undefined ? row[cIdx] : ''}</td>`).join('')}
+              </tr>
+            `).join('') || `<tr><td colspan="${colsToRender.length + 1}" style="text-align:center;color:#64748B;">No records in selection</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('printOutputArea').innerHTML = `
+    <div style="border-bottom:2px solid #D4AF37;padding-bottom:10px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:flex-end;">
+      <div>
+        <div style="font-size:18px;font-weight:800;color:#16123B;">DCDS SheetVault</div>
+        <div style="font-size:12px;color:#475569;margin-top:2px;">Spreadsheet: <strong>${ss.name}</strong></div>
+      </div>
+      <div style="text-align:right;font-size:11px;color:#475569;">
+        <div>Printed by: <strong>${user.name} (${user.id})</strong></div>
+        <div>Date &amp; Time: ${nowStr}</div>
+      </div>
+    </div>
+    ${tablesHtml}
+    <div style="margin-top:18px;padding-top:8px;border-top:1px solid #CBD5E1;font-size:10px;color:#64748B;display:flex;justify-content:space-between;">
+      <span>DCDS SheetVault — Official Data Export</span>
+      <span>Developed and managed by Digital Cielo (digitalcielo.com)</span>
+    </div>
+  `;
+
+  closeModal('modalPrintBuilder');
+  setTimeout(() => {
+    window.print();
+  }, 150);
 }
 
 // --- Super Admin: Edit User Details Modal ---
@@ -498,6 +818,7 @@ function openEditUserModal(targetUserId) {
 
   if (!isTargetSuper) {
     document.getElementById('editUserRole').value = target.role;
+    document.getElementById('editCanPrint').checked = Boolean(target.canPrint);
     const assignedIds = target.scope?.spreadsheetIds || [];
     document.getElementById('editSsCheckboxes').innerHTML = appState.spreadsheets.map((ss) => `
       <label class="flex items-center gap-2 cursor-pointer py-0.5">
@@ -519,6 +840,7 @@ function openEditUserModal(targetUserId) {
 function toggleEditScopeFields() {
   const role = document.getElementById('editUserRole').value;
   document.getElementById('editScopeGranularityBox').classList.toggle('hidden', role === 'admin');
+  document.getElementById('editAdminPrintWrap').classList.toggle('hidden', role !== 'admin');
 }
 
 function toggleEditRangeInput() {
@@ -546,6 +868,7 @@ async function submitEditUser() {
     notes: document.getElementById('editUserNotes').value.trim(),
     password,
     role,
+    canPrint: role === 'admin' ? document.getElementById('editCanPrint').checked : false,
     sendEmail: document.getElementById('editSendEmail').checked,
     scope: {
       type: scopeType,
@@ -753,7 +1076,7 @@ function toggleNewSsColumns() {
   } else if (mode === 'default_more') {
     wrap.classList.remove('hidden');
     label.textContent = 'Extra Columns to Add After Name & Phone Number (Comma-separated) *';
-    input.placeholder = 'e.g. Area, Availability, City';
+    input.placeholder = 'e.g. Occupation, Area, Availability';
   } else if (mode === 'fresh') {
     wrap.classList.remove('hidden');
     label.textContent = 'Fresh Custom Columns (Comma-separated, no defaults) *';
@@ -954,9 +1277,6 @@ function openGrantModal() {
 
   document.getElementById('grantUserId').value = appState.nextDcdsId;
 
-  // Role availability per actor:
-  // Super Admin -> Viewer, Editor, Admin
-  // Admin -> Viewer, Editor ONLY (cannot create Admin or Super Admin)
   const optAdmin = document.getElementById('optAdminRole');
   optAdmin.disabled = actorRole !== 'super_admin';
   optAdmin.hidden = optAdmin.disabled;
@@ -974,6 +1294,7 @@ function openGrantModal() {
   document.getElementById('grantNotes').value = '';
   document.getElementById('grantPassword').value = 'dcds@2026';
   document.getElementById('grantRole').value = 'viewer';
+  document.getElementById('grantCanPrint').checked = false;
   document.getElementById('grantScopeType').value = 'spreadsheet';
   document.getElementById('grantSheetName').value = 'Sheet1';
   document.getElementById('grantCellRange').value = '';
@@ -986,7 +1307,9 @@ function openGrantModal() {
 
 function toggleScopeFields() {
   const role = document.getElementById('grantRole').value;
+  const isSuper = appState?.currentUser?.role === 'super_admin';
   document.getElementById('scopeGranularityBox').classList.toggle('hidden', role === 'admin');
+  document.getElementById('grantAdminPrintWrap').classList.toggle('hidden', !(role === 'admin' && isSuper));
 }
 
 function toggleRangeInput() {
@@ -1010,6 +1333,7 @@ async function submitGrantAccess() {
     notes: document.getElementById('grantNotes').value,
     password: document.getElementById('grantPassword').value,
     role,
+    canPrint: role === 'admin' ? document.getElementById('grantCanPrint').checked : false,
     sendEmail: document.getElementById('grantSendEmail').checked,
     scope: {
       type: scopeType,

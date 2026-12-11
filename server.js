@@ -24,6 +24,7 @@ const DEFAULT_DB = {
       notes: 'System Owner',
       password: 'admin123',
       role: 'super_admin',
+      canPrint: true,
       scope: { type: 'all' }
     }
   ],
@@ -211,7 +212,7 @@ function filterStateForUser(db, user, syncStatus = null) {
 
   if (user.role === 'super_admin') {
     return {
-      currentUser: user,
+      currentUser: { ...user, canPrint: true },
       nextDcdsId: nextId,
       googleSheetWebhook: activeWebhook,
       isSynced: Boolean(activeWebhook),
@@ -260,7 +261,10 @@ function filterStateForUser(db, user, syncStatus = null) {
   }
 
   return {
-    currentUser: user,
+    currentUser: {
+      ...user,
+      canPrint: user.role === 'admin' && Boolean(user.canPrint)
+    },
     nextDcdsId: nextId,
     isSynced: Boolean(activeWebhook),
     syncStatus,
@@ -447,7 +451,7 @@ app.post('/api/spreadsheets/:ssId/structure', async (req, res) => {
   res.json(filterStateForUser(db, actor, syncRes));
 });
 
-// Append Row (Super Admin, Admin, and Editor — Editors can ONLY append, nothing else)
+// Append Row (Super Admin, Admin, and Editor)
 app.post('/api/spreadsheets/:ssId/sheets/:sheetName/rows', async (req, res) => {
   const { actorId, rowValues } = req.body;
   const db = readDB();
@@ -473,7 +477,7 @@ app.post('/api/spreadsheets/:ssId/sheets/:sheetName/rows', async (req, res) => {
   res.json(filterStateForUser(db, actor, syncRes));
 });
 
-// Update Single Cell (ONLY Super Admin & Admin — Editors and Viewers CANNOT edit existing cells)
+// Update Single Cell (ONLY Super Admin & Admin)
 app.put('/api/spreadsheets/:ssId/sheets/:sheetName/cell', async (req, res) => {
   const { actorId, rowIndex, colIndex, value } = req.body;
   const db = readDB();
@@ -520,11 +524,10 @@ app.delete('/api/spreadsheets/:ssId/sheets/:sheetName/rows/:rowIndex', async (re
 });
 
 // Grant Access / Create User
-// - Super Admin: can create Admin, Editor, or Viewer
-// - Admin: can ONLY create Editor or Viewer (on their assigned spreadsheets)
-// - Editor & Viewer: CANNOT create users
+// - Super Admin: can create Admin (with optional canPrint), Editor, or Viewer
+// - Admin: can ONLY create Editor or Viewer
 app.post('/api/users', async (req, res) => {
-  const { actorId, name, email, phone, notes, password, role, scope, sendEmail } = req.body;
+  const { actorId, name, email, phone, notes, password, role, canPrint, scope, sendEmail } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
   if (!actor || (actor.role !== 'super_admin' && actor.role !== 'admin')) {
@@ -562,6 +565,7 @@ app.post('/api/users', async (req, res) => {
     notes: String(notes || '').trim(),
     password: cleanPass,
     role: assignedRole,
+    canPrint: assignedRole === 'admin' && actor.role === 'super_admin' ? Boolean(canPrint) : false,
     scope: scope || { type: 'spreadsheet', spreadsheetIds: [] }
   };
 
@@ -586,9 +590,9 @@ app.post('/api/users', async (req, res) => {
   res.json({ createdUser: newUser, syncStatus: syncRes, state: filterStateForUser(db, actor, syncRes) });
 });
 
-// Edit Full User Profile & Access Details (Super Admin Only)
+// Edit Full User Profile & Access Details (Super Admin Only — includes Print Access toggle for Admins)
 app.put('/api/users/:targetUserId', async (req, res) => {
-  const { actorId, name, email, phone, notes, password, role, scope, sendEmail } = req.body;
+  const { actorId, name, email, phone, notes, password, role, canPrint, scope, sendEmail } = req.body;
   const db = readDB();
   const actor = db.users.find((u) => u.id === actorId);
   if (!actor || actor.role !== 'super_admin') {
@@ -605,6 +609,13 @@ app.put('/api/users/:targetUserId', async (req, res) => {
 
   if (target.role !== 'super_admin' && role && ['admin', 'editor', 'viewer'].includes(role)) {
     target.role = role;
+  }
+  if (target.role === 'super_admin') {
+    target.canPrint = true;
+  } else if (target.role === 'admin') {
+    target.canPrint = Boolean(canPrint);
+  } else {
+    target.canPrint = false;
   }
   if (target.role !== 'super_admin' && scope) {
     target.scope = scope;

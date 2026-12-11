@@ -77,3 +77,37 @@ body {
 ::-webkit-scrollbar-track { background: #F1EFEA; }
 ::-webkit-scrollbar-thumb { background: #C7C2D9; border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background: #312978; }
+
+/* Print Media Rules: Hide App Chrome & Render Clean Royal Header + Selected Table */
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    margin: 0;
+    padding: 0;
+  }
+  .no-print {
+    display: none !important;
+  }
+  #printOutputArea {
+    display: block !important;
+    width: 100%;
+    padding: 12px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  th, td {
+    border: 1px solid #CBD5E1;
+    padding: 6px 8px;
+    text-align: left;
+  }
+  th {
+    background-color: #16123B !important;
+    color: #FFFFFF !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
